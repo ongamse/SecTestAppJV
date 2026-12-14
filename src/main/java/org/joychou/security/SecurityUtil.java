@@ -342,6 +342,34 @@ public class SecurityUtil {
         return checkURL(url);
     }
 
+    /**
+     * Validate a CORS <code>Origin</code> request header against the safe/block domain
+     * configuration ({@link #checkURL(String)}). Only a bare origin (scheme://host[:port], no
+     * userinfo, path, query or fragment) is accepted, so the value is safe to echo back in
+     * <code>Access-Control-Allow-Origin</code>.
+     *
+     * @param origin untrusted Origin header value, may be null
+     * @return the origin when it is allowlisted, otherwise null
+     */
+    public static String safeCorsOrigin(String origin) {
+        if (origin == null || checkURL(origin) == null) {
+            return null;
+        }
+        try {
+            URI uri = new URI(origin);
+            if (uri.getRawUserInfo() != null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                return null;
+            }
+            String path = uri.getRawPath();
+            if (path != null && !path.isEmpty()) {
+                return null;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        return sanitizeHeaderValue(origin);
+    }
+
     public static void main(String[] args) {
     }
 
