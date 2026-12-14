@@ -80,8 +80,10 @@ joychou/joychou123
 ``` 
 spring.datasource.url=jdbc:mysql://127.0.0.1:3306/java_sec_code
 spring.datasource.username=root
-spring.datasource.password=woshishujukumima
+spring.datasource.password=${DB_PASSWORD}
 ```
+
+启动应用前请设置环境变量 `DB_PASSWORD` 为 MySQL 密码。
 
 - Docker
 - IDEA
