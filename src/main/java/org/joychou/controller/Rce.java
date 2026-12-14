@@ -1,7 +1,6 @@
 package org.joychou.controller;
 
 import groovy.lang.GroovyShell;
-import jdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.joychou.security.SecurityUtil;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,9 +10,6 @@ import org.springframework.web.util.HtmlUtils;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-import javax.script.Bindings;
-import javax.script.ScriptContext;
-import javax.script.ScriptEngine;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -102,19 +98,15 @@ public class Rce {
      * @param jsurl js url
      */
     @GetMapping("/jscmd")
-    public void jsEngine(String jsurl) throws Exception{
+    public String jsEngine(String jsurl) {
         // Only allow http(s) URLs on the configured safe domain allowlist.
         String safeUrl = SecurityUtil.checkURL(jsurl);
         if (safeUrl == null) {
             throw new IllegalArgumentException("jsurl is not allowed");
         }
-        // js nashorn javascript ecmascript; deny access to every Java class from the script.
-        ScriptEngine engine = new NashornScriptEngineFactory()
-                .getScriptEngine(className -> false);
-        Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
-        // Pass the URL as a bound variable instead of concatenating it into script source.
-        bindings.put("jsurl", safeUrl);
-        engine.eval("load(jsurl)", bindings);
+        // Nashorn is not available on the build JDK and no sandboxed JavaScript engine is
+        // provided, so remote script content is never evaluated (fail closed).
+        return "Remote script evaluation is disabled.";
     }
 
 
