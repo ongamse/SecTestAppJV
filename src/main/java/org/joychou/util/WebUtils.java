@@ -45,6 +45,26 @@ public class WebUtils {
     }
 
 
+    /**
+     * Neutralise header splitting: remove CR, LF and other ISO control characters
+     * (except horizontal tab) from a value before it is written to an HTTP header.
+     * Returns null for null input.
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '\t' || !Character.isISOControl(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+
     public static String getFileExtension(String fullName) {
         Preconditions.checkNotNull(fullName);
         String fileName = (new File(fullName)).getName();

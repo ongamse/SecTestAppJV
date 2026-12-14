@@ -128,7 +128,8 @@ public class SSRF {
             }
             String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
             // download
-            response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
+            response.setHeader("content-disposition",
+                    "attachment;fileName=" + WebUtils.sanitizeHeaderValue(downLoadImgFileName));
 
             // The socket hook re-checks the destination IP of every connection, including redirects.
             SecurityUtil.startSSRFHook();
