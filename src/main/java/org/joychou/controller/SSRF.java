@@ -121,10 +121,17 @@ public class SSRF {
         InputStream inputStream = null;
         OutputStream outputStream = null;
         try {
+            // Decline not http/https protocol and internal addresses
+            if (url == null || !SecurityUtil.isHttp(url) || !SecurityUtil.checkSSRFWithoutRedirect(url)) {
+                logger.error("[-] SSRF check failed");
+                return;
+            }
             String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
+            // The socket hook re-checks the destination IP of every connection, including redirects.
+            SecurityUtil.startSSRFHook();
             URL u = new URL(url);
             int length;
             byte[] bytes = new byte[1024];
@@ -137,6 +144,7 @@ public class SSRF {
         } catch (Exception e) {
             logger.error(e.toString());
         } finally {
+            SecurityUtil.stopSSRFHook();
             if (inputStream != null) {
                 inputStream.close();
             }
