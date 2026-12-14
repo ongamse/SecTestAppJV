@@ -121,7 +121,12 @@ public class URLWhiteList {
         // endsWith .
         for (String domain : domainwhitelist) {
             if (host.endsWith("." + domain)) {
-                res.sendRedirect(url);
+                // Also enforce the shared redirect policy (no control chars/backslashes, safe/block domain config).
+                String target = SecurityUtil.safeRedirectTarget(url);
+                if (target == null) {
+                    return;
+                }
+                res.sendRedirect(target);
                 return;
             }
         }

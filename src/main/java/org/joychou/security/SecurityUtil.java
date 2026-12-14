@@ -305,6 +305,43 @@ public class SecurityUtil {
         return sb.toString();
     }
 
+    /**
+     * Validate an untrusted redirect destination (open redirect protection).
+     * Accepted: a same-origin absolute path (e.g. <code>/a/b?x=1</code>), or an absolute
+     * http(s) URL whose host is allowed by {@link #checkURL(String)} (safe/block domain config).
+     * Rejected: null, control characters, backslashes, protocol-relative (<code>//host</code>),
+     * other schemes and unparsable values.
+     *
+     * @param url untrusted redirect target
+     * @return the original url when safe, otherwise null
+     */
+    public static String safeRedirectTarget(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < url.length(); i++) {
+            char ch = url.charAt(i);
+            if (ch < 0x20 || ch == 0x7F || ch == '\\') {
+                return null;
+            }
+        }
+        if (url.startsWith("/")) {
+            if (url.startsWith("//")) {
+                return null;
+            }
+            try {
+                URI uri = new URI(url);
+                if (uri.getScheme() == null && uri.getRawAuthority() == null) {
+                    return url;
+                }
+            } catch (URISyntaxException e) {
+                return null;
+            }
+            return null;
+        }
+        return checkURL(url);
+    }
+
     public static void main(String[] args) {
     }
 
