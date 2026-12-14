@@ -283,6 +283,28 @@ public class SecurityUtil {
         return sb.toString();
     }
 
+    /**
+     * Neutralize untrusted data before it is written into an HTTP response header value
+     * (prevents CRLF / response splitting). Removes CR, LF and all other control
+     * characters except horizontal tab.
+     *
+     * @param value untrusted header value, may be null
+     * @return header-safe value, or null when the input is null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch == '\t' || (ch >= 0x20 && ch != 0x7F)) {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
     public static void main(String[] args) {
     }
 
