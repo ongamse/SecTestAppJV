@@ -32,17 +32,26 @@ public class IPForge {
     @RequestMapping("/proxy")
     @ResponseBody
     public static String proxy(HttpServletRequest request) {
-        String ip = request.getHeader("X-Real-IP");
-        if (StringUtils.isNotBlank(ip)) {
-            // The header is attacker controlled: encode before it is rendered as HTML.
-            return HtmlUtils.htmlEscape(ip);
-        } else {
-            String remoteAddr = request.getRemoteAddr();
-            if (StringUtils.isNotBlank(remoteAddr)) {
-                return remoteAddr;
+        String remoteAddr = request.getRemoteAddr();
+        // Only honour X-Real-IP when the direct peer is a trusted reverse proxy;
+        // otherwise any client could spoof its address through the header.
+        if (isTrustedProxy(remoteAddr)) {
+            String ip = request.getHeader("X-Real-IP");
+            if (StringUtils.isNotBlank(ip)) {
+                // The header is still client-influenced: encode before it is rendered as HTML.
+                return HtmlUtils.htmlEscape(ip);
             }
         }
+        if (StringUtils.isNotBlank(remoteAddr)) {
+            return remoteAddr;
+        }
         return "";
+    }
+
+    private static boolean isTrustedProxy(String remoteAddr) {
+        return "127.0.0.1".equals(remoteAddr)
+                || "0:0:0:0:0:0:0:1".equals(remoteAddr)
+                || "::1".equals(remoteAddr);
     }
 
 
