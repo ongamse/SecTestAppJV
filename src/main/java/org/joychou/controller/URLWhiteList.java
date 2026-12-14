@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URL;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -100,18 +101,40 @@ public class URLWhiteList {
 
         logger.info("url:  " + url);
 
-        if (!SecurityUtil.isHttp(url)) {
+        if (url == null || !SecurityUtil.isHttp(url)) {
             return;
         }
 
-        URL u = new URL(url);
-        String host = u.getHost();
+        // Reject backslashes, control characters and whitespace outright; browsers treat
+        // a backslash like a slash, so java.net.URL and the browser would disagree on the host.
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '\\' || Character.isISOControl(c) || Character.isWhitespace(c)) {
+                return;
+            }
+        }
+
+        String host;
+        try {
+            URI uri = new URI(url);
+            if (uri.getRawUserInfo() != null) {
+                return;
+            }
+            host = uri.getHost();
+        } catch (URISyntaxException e) {
+            return;
+        }
+        if (host == null) {
+            return;
+        }
+        host = host.toLowerCase();
         logger.info("host:  " + host);
 
-        // endsWith .
+        // Exact host or dot-prefixed subdomain of an allowed domain.
         for (String domain : domainwhitelist) {
-            if (host.endsWith("." + domain)) {
+            if (host.equals(domain) || host.endsWith("." + domain)) {
                 res.sendRedirect(url);
+                return;
             }
         }
 
