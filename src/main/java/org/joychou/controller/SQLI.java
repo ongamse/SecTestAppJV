@@ -7,9 +7,11 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import java.security.Principal;
 import java.sql.*;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -49,6 +51,15 @@ public class SQLI {
 
     @Resource
     private UserMapper userMapper;
+
+    /**
+     * Only allow a caller to look up its own user record (prevents IDOR on the username reference).
+     */
+    private static void requireOwnUsername(Principal principal, String username) {
+        if (principal == null || username == null || !username.equals(principal.getName())) {
+            throw new AccessDeniedException("Access denied to the requested user.");
+        }
+    }
 
 
     /**
@@ -101,8 +112,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, Principal principal) {
 
+        requireOwnUsername(principal, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -145,8 +157,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a">http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a</a>
      */
     @RequestMapping("/jdbc/ps/vuln")
-    public String jdbc_ps_vuln(@RequestParam("username") String username) {
+    public String jdbc_ps_vuln(@RequestParam("username") String username, Principal principal) {
 
+        requireOwnUsername(principal, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -189,7 +202,8 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
+    public List<User> mybatisVuln01(@RequestParam("username") String username, Principal principal) {
+        requireOwnUsername(principal, username);
         return userMapper.findByUserNameVuln01(username);
     }
 
@@ -199,7 +213,8 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
+    public List<User> mybatisVuln02(@RequestParam("username") String username, Principal principal) {
+        requireOwnUsername(principal, username);
         return userMapper.findByUserNameVuln02(username);
     }
 
@@ -222,7 +237,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec01?username=joychou">http://localhost:8080/sqli/mybatis/sec01?username=joychou</a>
      */
     @GetMapping("/mybatis/sec01")
-    public User mybatisSec01(@RequestParam("username") String username) {
+    public User mybatisSec01(@RequestParam("username") String username, Principal principal) {
+        requireOwnUsername(principal, username);
         return userMapper.findByUserName(username);
     }
 
