@@ -1,6 +1,7 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
@@ -71,7 +72,8 @@ public class SSRFChecker {
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
 
-                connection = (HttpURLConnection) new URL(finalUrl).openConnection();
+                // Re-validate scheme and every resolved address right before connecting.
+                connection = (HttpURLConnection) new URL(requireSafeUrl(finalUrl)).openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false); // 设置为false，手动处理跳转，可以拿到每个跳转的URL
                 connection.setConnectTimeout(connectTime);
@@ -92,10 +94,75 @@ public class SSRFChecker {
                     break;
             } while (connection.getResponseCode() != HttpURLConnection.HTTP_OK);
             connection.disconnect();
+        } catch (SSRFException e) {
+            logger.error(e.getMessage());
+            return false;  // scheme or resolved address rejected: dangerous
         } catch (Exception e) {
             return true;  // 如果异常了，认为是安全的，防止是超时导致的异常而验证不成功。
         }
         return true; // 默认返回true
+    }
+
+
+    /**
+     * Require an http/https URL whose host resolves only to non-internal addresses.
+     * All A/AAAA records are checked (not just the first one). Callers must request the
+     * returned URL and should disable redirects (or validate every hop again).
+     *
+     * @param url url to validate
+     * @return the same url if it is safe to request
+     * @throws SSRFException if the url is not http/https, cannot be resolved or resolves to an internal address
+     */
+    public static String requireSafeUrl(String url) {
+        if (null == url || !SecurityUtil.isHttp(url)) {
+            throw new SSRFException("[-] SSRF check failed. Only http and https are allowed.");
+        }
+        requireSafeHost(url2host(url));
+        return url;
+    }
+
+
+    /**
+     * Require that a host (name, decimal/octal/hex ip or ip literal) resolves only to non-internal addresses.
+     *
+     * @param host host to validate
+     * @throws SSRFException if the host is empty, cannot be resolved or resolves to an internal address
+     */
+    public static void requireSafeHost(String host) {
+        if (StringUtils.isEmpty(host)) {
+            throw new SSRFException("[-] SSRF check failed. Empty host.");
+        }
+
+        String target = host;
+        synchronized (SSRFChecker.class) {  // isOctalIP stores its result in a static field
+            if (isOctalIP(host)) {
+                target = decimalIp;
+            }
+        }
+
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(target);  // send dns request
+        } catch (Exception e) {
+            throw new SSRFException("[-] SSRF check failed. Host cannot be resolved: " + host);
+        }
+
+        for (InetAddress address : addresses) {
+            if (isInternalAddress(address)) {
+                throw new SSRFException("[-] SSRF check failed. Internal IP: " + address.getHostAddress());
+            }
+        }
+    }
+
+
+    private static boolean isInternalAddress(InetAddress address) {
+        if (address instanceof Inet4Address) {
+            return isInternalIp(address.getHostAddress());
+        }
+        // IPv6: SubnetUtils only supports IPv4, so apply the JDK classification plus unique-local fc00::/7.
+        return address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()
+                || (address.getAddress()[0] & 0xfe) == 0xfc;
     }
 
 
@@ -289,12 +356,14 @@ public class SSRFChecker {
      */
     private static String url2host(String url) {
         try {
+            // Only http/https urls are parsed; reject any other scheme before touching the URI parser.
+            if (!SecurityUtil.isHttp(url)) {
+                return "";
+            }
             // use URI instead of URL
             URI u = new URI(url);
-            if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
-            }
-            return "";
+            String host = u.getHost();
+            return host == null ? "" : host;
         } catch (Exception e) {
             return "";
         }

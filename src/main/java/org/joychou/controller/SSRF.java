@@ -2,6 +2,7 @@ package org.joychou.controller;
 
 import cn.hutool.http.HttpUtil;
 import org.joychou.security.SecurityUtil;
+import org.joychou.security.ssrf.SSRFChecker;
 import org.joychou.security.ssrf.SSRFException;
 import org.joychou.service.HttpService;
 import org.joychou.util.HttpUtils;
@@ -125,10 +126,15 @@ public class SSRF {
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
-            URL u = new URL(url);
+            // http/https only, host must not resolve to an internal address, no redirects.
+            URL u = new URL(SSRFChecker.requireSafeUrl(url));
             int length;
             byte[] bytes = new byte[1024];
-            inputStream = u.openStream(); // send request
+            URLConnection conn = u.openConnection();
+            if (conn instanceof HttpURLConnection) {
+                ((HttpURLConnection) conn).setInstanceFollowRedirects(false);
+            }
+            inputStream = conn.getInputStream(); // send request
             outputStream = response.getOutputStream();
             while ((length = inputStream.read(bytes)) > 0) {
                 outputStream.write(bytes, 0, length);
@@ -312,7 +318,17 @@ public class SSRF {
         if (!SecurityUtil.checkSSRFWithoutRedirect(url)) {
             return "Dangerous url";
         }
-        return HttpUtil.get(url);
+        // Validate every resolved address and also enforce the check on the real
+        // connection (socket hook) so a second, rebound DNS answer is rejected.
+        try {
+            SSRFChecker.requireSafeUrl(url);
+            SecurityUtil.startSSRFHook();
+            return HttpUtil.createGet(url).setFollowRedirects(false).execute().body();
+        } catch (SSRFException | IOException e) {
+            return "Dangerous url";
+        } finally {
+            SecurityUtil.stopSSRFHook();
+        }
     }
 
 
