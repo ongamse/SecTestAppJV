@@ -208,6 +208,34 @@ public class SecurityUtil {
     }
 
 
+    private static final java.util.Set<String> ALLOWED_COMMANDS = new java.util.HashSet<String>(
+            java.util.Arrays.asList("whoami", "id", "date", "uname", "hostname", "pwd"));
+
+    /**
+     * Build a shell-free argv from user input: an allowlisted executable followed by arguments
+     * that each pass {@link #cmdFilter(String)}. The result is meant for
+     * <code>new ProcessBuilder(argv)</code>, never for a shell.
+     *
+     * @param cmd user supplied command line
+     * @return argv, or null when the input is not permitted
+     */
+    public static String[] safeCommandArgv(String cmd) {
+        if (cmd == null || cmd.trim().isEmpty()) {
+            return null;
+        }
+        String[] parts = cmd.trim().split("\\s+");
+        if (!ALLOWED_COMMANDS.contains(parts[0])) {
+            return null;
+        }
+        for (int i = 1; i < parts.length; i++) {
+            if (cmdFilter(parts[i]) == null) {
+                return null;
+            }
+        }
+        return parts;
+    }
+
+
     /**
      * 过滤mybatis中order by不能用#的情况。
      * 严格限制用户输入只能包含<code>a-zA-Z0-9_-.</code>字符。
