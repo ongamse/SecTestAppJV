@@ -3,6 +3,7 @@ package org.joychou.util;
 import javax.servlet.http.Cookie;
 import javax.servlet.http.HttpServletRequest;
 import java.io.*;
+import java.util.regex.Pattern;
 
 import com.google.common.base.Preconditions;
 import org.springframework.web.util.HtmlUtils;
@@ -27,8 +28,35 @@ public class WebUtils {
     }
 
 
+    // A JSONP callback must be a plain JavaScript identifier or dotted identifier path (e.g. a.b.cb).
+    private static final Pattern JSONP_CALLBACK_PATTERN =
+            Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$");
+    private static final int JSONP_CALLBACK_MAX_LEN = 128;
+
+    /**
+     * Check that an untrusted JSONP callback name is a safe JavaScript identifier path.
+     *
+     * @param callback untrusted callback name
+     * @return true if the callback can be safely emitted as JavaScript
+     */
+    public static boolean isValidJsonpCallback(String callback) {
+        return callback != null
+                && callback.length() <= JSONP_CALLBACK_MAX_LEN
+                && JSONP_CALLBACK_PATTERN.matcher(callback).matches();
+    }
+
     public static String json2Jsonp(String callback, String jsonStr) {
-        return HtmlUtils.htmlEscape(callback) + "(" + jsonStr + ")";
+        if (!isValidJsonpCallback(callback)) {
+            return "error";
+        }
+        return callback + "(" + jsonStr + ")";
+    }
+
+    /**
+     * HTML-encode untrusted text before it is written into a text/html response body.
+     */
+    public static String htmlEscape(String input) {
+        return HtmlUtils.htmlEscape(input);
     }
 
 
