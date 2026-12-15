@@ -24,17 +24,40 @@ public class Cors {
 
     @GetMapping("/vuln/origin")
     public String vuls1(HttpServletRequest request, HttpServletResponse response) {
-        String origin = request.getHeader("origin");
-        response.setHeader("Access-Control-Allow-Origin", SecurityUtil.sanitizeHeaderValue(origin)); // set origin from header
-        response.setHeader("Access-Control-Allow-Credentials", "true");  // allow cookie
+        // Only echo an origin that passed the exact allowlist check; never reflect arbitrary origins.
+        applyCors(request, response, true);
         return info;
     }
 
     @GetMapping("/vuln/setHeader")
-    public String vuls2(HttpServletResponse response) {
-        // 后端设置Access-Control-Allow-Origin为*的情况下，跨域的时候前端如果设置withCredentials为true会异常
-        response.setHeader("Access-Control-Allow-Origin", "*");
+    public String vuls2(HttpServletRequest request, HttpServletResponse response) {
+        // Never use "*": emit Access-Control-Allow-Origin only for allowlisted origins (no credentials).
+        applyCors(request, response, false);
         return info;
+    }
+
+    /**
+     * Set CORS response headers only when the request Origin is on the allowlist.
+     * Always sends Vary: Origin so caches do not mix per-origin responses.
+     *
+     * @return true if the origin is absent (same-origin) or allowed; false if rejected
+     */
+    private static boolean applyCors(HttpServletRequest request, HttpServletResponse response,
+                                     boolean allowCredentials) {
+        response.addHeader("Vary", "Origin");
+        String origin = request.getHeader("Origin");
+        if (origin == null) {
+            return true;
+        }
+        String allowed = SecurityUtil.checkCorsOrigin(origin);
+        if (allowed == null) {
+            return false;
+        }
+        response.setHeader("Access-Control-Allow-Origin", SecurityUtil.sanitizeHeaderValue(allowed));
+        if (allowCredentials) {
+            response.setHeader("Access-Control-Allow-Credentials", "true");
+        }
+        return true;
     }
 
 
@@ -103,15 +126,11 @@ public class Cors {
 
     @GetMapping("/sec/checkOrigin")
     public String seccode(HttpServletRequest request, HttpServletResponse response) {
-        String origin = request.getHeader("Origin");
-
         // 如果origin不为空并且origin不在白名单内，认定为不安全。
         // 如果origin为空，表示是同域过来的请求或者浏览器直接发起的请求。
-        if (origin != null && SecurityUtil.checkURL(origin) == null) {
+        if (!applyCors(request, response, true)) {
             return "Origin is not safe.";
         }
-        response.setHeader("Access-Control-Allow-Origin", SecurityUtil.sanitizeHeaderValue(origin));
-        response.setHeader("Access-Control-Allow-Credentials", "true");
         return LoginUtils.getUserInfo2JsonStr(request);
     }
 
