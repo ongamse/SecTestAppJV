@@ -6,6 +6,10 @@ services:
         ports:
             - "8080:8080"
             - "8000:8000"
+        environment:
+            - DB_PASSWORD=${DB_PASSWORD:-}
+            - JSC_ACCESSKEY_ID=${JSC_ACCESSKEY_ID:-}
+            - JSC_ACCESSKEY_SECRET=${JSC_ACCESSKEY_SECRET:-}
         links:
             - j_mysql
 
