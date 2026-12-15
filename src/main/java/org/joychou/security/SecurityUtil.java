@@ -321,6 +321,28 @@ public class SecurityUtil {
         return sb.toString();
     }
 
+    /**
+     * Remove CR, LF and all other ISO control characters from an untrusted value
+     * before it is placed into an HTTP response header (prevents header injection / response splitting).
+     *
+     * @param value untrusted header value
+     * @return the value without control characters; null if the input is null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (!Character.isISOControl(ch) && Character.getType(ch) != Character.LINE_SEPARATOR
+                    && Character.getType(ch) != Character.PARAGRAPH_SEPARATOR) {
+                sb.append(ch);
+            }
+        }
+        return sb.toString();
+    }
+
     public static void main(String[] args) {
     }
 
