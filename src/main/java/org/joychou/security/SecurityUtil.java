@@ -11,6 +11,10 @@ import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
 
@@ -196,6 +200,43 @@ public class SecurityUtil {
         }
 
         return filepath;
+    }
+
+
+    /**
+     * Resolve an untrusted relative path against a base directory and make sure
+     * the result stays inside that base directory (normalized and, when the target
+     * exists, symlink-resolved). Absolute paths and <code>..</code> escapes are rejected.
+     *
+     * @param baseDir   trusted base directory
+     * @param untrusted untrusted file name / relative path
+     * @return the resolved absolute path inside baseDir, or null if it escapes baseDir or is invalid
+     */
+    public static Path resolveInside(Path baseDir, String untrusted) {
+        if (untrusted == null) {
+            return null;
+        }
+        try {
+            Path base = baseDir.toAbsolutePath().normalize();
+            Path rel = Paths.get(untrusted);
+            if (rel.isAbsolute()) {
+                return null;
+            }
+            Path resolved = base.resolve(rel).normalize();
+            if (!resolved.startsWith(base)) {
+                return null;
+            }
+            if (Files.exists(resolved)) {
+                Path realBase = base.toRealPath();
+                if (!resolved.toRealPath().startsWith(realBase)) {
+                    return null;
+                }
+            }
+            return resolved;
+        } catch (InvalidPathException | IOException e) {
+            logger.info("Illegal path: " + e);
+            return null;
+        }
     }
 
 
