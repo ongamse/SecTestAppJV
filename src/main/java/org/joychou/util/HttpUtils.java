@@ -5,6 +5,7 @@ import org.apache.commons.httpclient.HttpClient;
 import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpResponse;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.fluent.Request;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -14,6 +15,7 @@ import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.joychou.security.ssrf.SSRFChecker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,8 +24,11 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.HttpURLConnection;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.util.concurrent.*;
@@ -34,6 +39,7 @@ import java.util.concurrent.*;
 public class HttpUtils {
 
     private final static Logger logger = LoggerFactory.getLogger(HttpUtils.class);
+    private static final int MAX_REDIRECTS = 5;
 
     public static String commonHttpClient(String url) {
 
@@ -89,10 +95,101 @@ public class HttpUtils {
     }
 
 
+    /**
+     * Validate an outbound URL: only http/https, a host must be present and every address the host
+     * resolves to must be a public address (no loopback, link-local/metadata, private, multicast,
+     * wildcard, CGNAT, IPv6 unique-local, or an address in the configured SSRF blocklist).
+     *
+     * @param url untrusted url
+     * @return the validated URL
+     * @throws IOException if the url is not allowed
+     */
+    private static URL checkOutboundUrl(String url) throws IOException {
+        if (url == null) {
+            throw new IOException("[-] SSRF check failed. Url is null");
+        }
+        URI uri;
+        try {
+            uri = new URI(url);
+        } catch (URISyntaxException e) {
+            throw new IOException("[-] SSRF check failed. Illegal url");
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+            throw new IOException("[-] SSRF check failed. Only http/https is allowed");
+        }
+        String host = uri.getHost();
+        if (host == null || host.isEmpty()) {
+            throw new IOException("[-] SSRF check failed. Illegal host");
+        }
+        for (InetAddress addr : InetAddress.getAllByName(host)) {
+            if (isBlockedAddress(addr)) {
+                throw new IOException("[-] SSRF check failed. Internal address is not allowed");
+            }
+        }
+        return uri.toURL();
+    }
+
+
+    private static boolean isBlockedAddress(InetAddress addr) {
+        if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+            return true;
+        }
+        byte[] b = addr.getAddress();
+        if (addr instanceof Inet6Address) {
+            // fc00::/7 unique local address (SSRFChecker blocklist is IPv4 only)
+            return (b[0] & 0xFE) == 0xFC;
+        }
+        // 0.0.0.0/8 and 100.64.0.0/10 (carrier-grade NAT)
+        if (b[0] == 0 || ((b[0] & 0xFF) == 100 && (b[1] & 0xC0) == 0x40)) {
+            return true;
+        }
+        return SSRFChecker.isInternalIp(addr.getHostAddress());
+    }
+
+
+    private static boolean isRedirect(int code) {
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+    }
+
+
+    /**
+     * Open a connection to a validated url. Redirects are followed manually and every hop is
+     * validated again, so a public host cannot redirect the request to an internal address.
+     */
+    private static HttpURLConnection openValidatedConnection(String url) throws IOException {
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            URL u = checkOutboundUrl(current);
+            HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode(); // send request
+            if (!isRedirect(code)) {
+                return conn;
+            }
+            String location = conn.getHeaderField("Location");
+            conn.disconnect();
+            if (location == null) {
+                throw new IOException("Redirect without Location header");
+            }
+            current = new URL(u, location).toString();
+        }
+        throw new IOException("Too many redirects");
+    }
+
+
+    /**
+     * Open a stream of a validated url (http/https, public hosts only, redirects re-validated).
+     */
+    public static InputStream openStream(String url) throws IOException {
+        return openValidatedConnection(url).getInputStream();
+    }
+
+
     public static String URLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
+            URLConnection urlConnection = openValidatedConnection(url);
             BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
             String inputLine;
             StringBuilder html = new StringBuilder();
@@ -115,10 +212,7 @@ public class HttpUtils {
      */
     public static String HttpURLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
-            HttpURLConnection conn = (HttpURLConnection) urlConnection;
-//             conn.setInstanceFollowRedirects(false);
+            HttpURLConnection conn = openValidatedConnection(url);
 //             Many HttpURLConnection methods can send http request, such as getResponseCode, getHeaderField
             InputStream is = conn.getInputStream();  // send request
             BufferedReader in = new BufferedReader(new InputStreamReader(is));
@@ -203,13 +297,30 @@ public class HttpUtils {
 
 
     public static String HttpAsyncClients(String url) {
-        CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
+        // Redirects are followed manually so every hop is validated.
+        CloseableHttpAsyncClient httpclient = HttpAsyncClients.custom()
+                .setDefaultRequestConfig(RequestConfig.custom().setRedirectsEnabled(false).build())
+                .build();
         try {
             httpclient.start();
-            final HttpGet request = new HttpGet(url);
-            Future<HttpResponse> future = httpclient.execute(request, null);
-            HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
-            return EntityUtils.toString(response.getEntity());
+            String current = url;
+            for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                URL u = checkOutboundUrl(current);
+                final HttpGet request = new HttpGet(u.toURI());
+                Future<HttpResponse> future = httpclient.execute(request, null);
+                HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
+                int code = response.getStatusLine().getStatusCode();
+                if (!isRedirect(code)) {
+                    return EntityUtils.toString(response.getEntity());
+                }
+                org.apache.http.Header location = response.getFirstHeader("Location");
+                EntityUtils.consumeQuietly(response.getEntity());
+                if (location == null) {
+                    return "Redirect without Location header";
+                }
+                current = u.toURI().resolve(location.getValue()).toString();
+            }
+            return "Too many redirects";
         } catch (Exception e) {
             return e.getMessage();
         } finally {
