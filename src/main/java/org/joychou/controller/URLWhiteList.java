@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -104,14 +103,21 @@ public class URLWhiteList {
             return;
         }
 
-        URL u = new URL(url);
-        String host = u.getHost();
+        // Parse with java.net.URI (rejects backslash / malformed urls) and require the
+        // project's safe-domain check as well as the subdomain suffix match below.
+        String safeUrl = SecurityUtil.safeRedirectTarget(url);
+        if (!safeUrl.equals(url) || !SecurityUtil.isHttp(safeUrl)) {
+            return;
+        }
+
+        String host = SecurityUtil.gethost(safeUrl);
         logger.info("host:  " + host);
 
         // endsWith .
         for (String domain : domainwhitelist) {
             if (host.endsWith("." + domain)) {
-                res.sendRedirect(url);
+                res.sendRedirect(safeUrl);
+                return;
             }
         }
 
