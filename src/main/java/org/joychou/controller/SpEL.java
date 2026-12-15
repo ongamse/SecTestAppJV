@@ -1,10 +1,17 @@
 package org.joychou.controller;
 
+import org.springframework.expression.ConstructorResolver;
 import org.springframework.expression.ExpressionParser;
+import org.springframework.expression.MethodResolver;
+import org.springframework.expression.spel.SpelEvaluationException;
+import org.springframework.expression.spel.SpelMessage;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.Collections;
 
 
 /**
@@ -24,8 +31,23 @@ public class SpEL {
     @GetMapping("/spel/vuln")
     public String rce(String expression) {
         ExpressionParser parser = new SpelExpressionParser();
-        // fix method: SimpleEvaluationContext
-        return parser.parseExpression(expression).getValue().toString();
+        return parser.parseExpression(expression).getValue(restrictedContext()).toString();
+    }
+
+    /**
+     * Evaluation context for untrusted expressions: no type references (T(...)), no constructors,
+     * no method calls and no bean references, so an expression cannot reach Runtime/ProcessBuilder.
+     * (SimpleEvaluationContext is not available in the Spring 4.3.6 used by this project.)
+     */
+    private static StandardEvaluationContext restrictedContext() {
+        StandardEvaluationContext context = new StandardEvaluationContext();
+        context.setTypeLocator(typeName -> {
+            throw new SpelEvaluationException(SpelMessage.TYPE_NOT_FOUND, typeName);
+        });
+        context.setMethodResolvers(Collections.<MethodResolver>emptyList());
+        context.setConstructorResolvers(Collections.<ConstructorResolver>emptyList());
+        context.setBeanResolver(null);
+        return context;
     }
 
     public static void main(String[] args) {

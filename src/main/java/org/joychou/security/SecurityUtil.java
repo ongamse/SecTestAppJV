@@ -16,12 +16,18 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final Set<String> ALLOWED_COMMANDS = new HashSet<>(
+            Arrays.asList("whoami", "pwd", "date", "id", "uname", "hostname", "uptime", "ls"));
+    private static final int MAX_CMD_ARGS = 8;
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -246,6 +252,31 @@ public class SecurityUtil {
         }
 
         return input;
+    }
+
+
+    /**
+     * Parse an untrusted command line into an argv array for a process started WITHOUT a shell.
+     * The executable must be in a small read-only allowlist and every argument must pass
+     * {@link #cmdFilter(String)}.
+     *
+     * @param cmd untrusted command line, e.g. <code>ls -la /tmp</code>
+     * @return argv array, or null if the command or any argument is not allowed
+     */
+    public static String[] parseAllowedCommand(String cmd) {
+        if (cmd == null) {
+            return null;
+        }
+        String[] argv = cmd.trim().split("\\s+");
+        if (argv.length > MAX_CMD_ARGS || !ALLOWED_COMMANDS.contains(argv[0])) {
+            return null;
+        }
+        for (int i = 1; i < argv.length; i++) {
+            if (cmdFilter(argv[i]) == null) {
+                return null;
+            }
+        }
+        return argv;
     }
 
 
