@@ -6,6 +6,7 @@ import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.fluent.Request;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
@@ -14,6 +15,7 @@ import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -25,7 +27,6 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
-import java.net.URLConnection;
 import java.util.concurrent.*;
 
 /**
@@ -34,6 +35,7 @@ import java.util.concurrent.*;
 public class HttpUtils {
 
     private final static Logger logger = LoggerFactory.getLogger(HttpUtils.class);
+    private static final int MAX_REDIRECTS = 5;
 
     public static String commonHttpClient(String url) {
 
@@ -89,11 +91,54 @@ public class HttpUtils {
     }
 
 
+    /**
+     * Reject any url that is not http/https or whose host resolves to an internal address.
+     *
+     * @param url the url to check
+     * @throws IOException if the url is not allowed
+     */
+    private static void assertSafeUrl(String url) throws IOException {
+        if (url == null || !SecurityUtil.isHttp(url) || !SecurityUtil.checkSSRFWithoutRedirect(url)) {
+            throw new IOException("[-] SSRF check failed");
+        }
+    }
+
+
+    /**
+     * Open a url after validating the protocol and the resolved ip. Redirects are followed manually,
+     * and every redirect target is validated again, so a redirect cannot reach an internal address.
+     *
+     * @param url http request url
+     * @return the response stream of the final (validated) url
+     * @throws IOException if a url in the redirect chain is not allowed or the request fails
+     */
+    public static InputStream openCheckedStream(String url) throws IOException {
+        String current = url;
+        for (int i = 0; i <= MAX_REDIRECTS; i++) {
+            assertSafeUrl(current);
+            URL u = new URL(current);
+            HttpURLConnection conn = (HttpURLConnection) u.openConnection();
+            conn.setInstanceFollowRedirects(false);
+            int code = conn.getResponseCode(); // send request
+            if (code == HttpURLConnection.HTTP_MOVED_PERM || code == HttpURLConnection.HTTP_MOVED_TEMP
+                    || code == HttpURLConnection.HTTP_SEE_OTHER || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null) {
+                    throw new IOException("Redirect without Location header");
+                }
+                current = new URL(u, location).toString();
+                continue;
+            }
+            return conn.getInputStream();
+        }
+        throw new IOException("Too many redirects");
+    }
+
+
     public static String URLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
-            BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
+            BufferedReader in = new BufferedReader(new InputStreamReader(openCheckedStream(url))); //send request
             String inputLine;
             StringBuilder html = new StringBuilder();
 
@@ -115,12 +160,7 @@ public class HttpUtils {
      */
     public static String HttpURLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
-            HttpURLConnection conn = (HttpURLConnection) urlConnection;
-//             conn.setInstanceFollowRedirects(false);
-//             Many HttpURLConnection methods can send http request, such as getResponseCode, getHeaderField
-            InputStream is = conn.getInputStream();  // send request
+            InputStream is = openCheckedStream(url);  // send request
             BufferedReader in = new BufferedReader(new InputStreamReader(is));
             String inputLine;
             StringBuilder html = new StringBuilder();
@@ -205,8 +245,11 @@ public class HttpUtils {
     public static String HttpAsyncClients(String url) {
         CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
         try {
+            assertSafeUrl(url);
             httpclient.start();
             final HttpGet request = new HttpGet(url);
+            // do not follow redirects, otherwise a redirect could reach an internal address
+            request.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
             Future<HttpResponse> future = httpclient.execute(request, null);
             HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
             return EntityUtils.toString(response.getEntity());
