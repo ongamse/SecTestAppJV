@@ -35,7 +35,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-function Git {
+function Invoke-Git {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue' # git writes progress to stderr; rely on the exit code instead
     try {
@@ -47,17 +47,17 @@ function Git {
     }
 }
 
-Git rev-parse --is-inside-work-tree | Out-Null
+Invoke-Git rev-parse --is-inside-work-tree | Out-Null
 
 Write-Host "Fetching $Remote..."
-Git fetch --prune --force --tags $Remote | Out-Null
+Invoke-Git fetch --prune --force --tags $Remote | Out-Null
 
-$baseSha = (Git rev-parse "refs/tags/$BaseTag^{commit}") | Select-Object -First 1
-$demoSha = (Git ls-remote $Remote "refs/heads/$DemoBranch" | ForEach-Object { ($_ -split '\s+')[0] }) | Select-Object -First 1
+$baseSha = (Invoke-Git rev-parse "refs/tags/$BaseTag^{commit}") | Select-Object -First 1
+$demoSha = (Invoke-Git ls-remote $Remote "refs/heads/$DemoBranch" | ForEach-Object { ($_ -split '\s+')[0] }) | Select-Object -First 1
 
 $agentBranches = @()
 if (-not $KeepAgentBranches) {
-    $agentBranches = @(Git ls-remote --heads $Remote "refs/heads/$AgentPrefix*" |
+    $agentBranches = @(Invoke-Git ls-remote --heads $Remote "refs/heads/$AgentPrefix*" |
         ForEach-Object { ($_ -split '\s+')[1] -replace '^refs/heads/', '' })
 }
 
@@ -77,21 +77,21 @@ if (-not $Yes) {
 
 if ($agentBranches.Count -gt 0) {
     Write-Host 'Deleting agent branches (closes their PRs)...'
-    Git push $Remote --delete @agentBranches | Out-Null
+    Invoke-Git push $Remote --delete @agentBranches | Out-Null
 }
 
 Write-Host "Resetting $DemoBranch..."
-Git push $Remote "${baseSha}:refs/heads/$DemoBranch" --force | Out-Null
+Invoke-Git push $Remote "${baseSha}:refs/heads/$DemoBranch" --force | Out-Null
 
 $current = (& git branch --show-current 2>$null)
 if ($current -eq $DemoBranch) {
     if (-not (& git status --porcelain)) {
-        Git reset --hard $baseSha | Out-Null
+        Invoke-Git reset --hard $baseSha | Out-Null
     } else {
         Write-Warning "Working tree has changes; local $DemoBranch not reset."
     }
 }
 
-Git fetch --prune $Remote | Out-Null
+Invoke-Git fetch --prune $Remote | Out-Null
 Write-Host ""
 Write-Host "Done. $DemoBranch is at $($baseSha.Substring(0,8)). Next: run tm_secure_delivery with branch '$DemoBranch'."
