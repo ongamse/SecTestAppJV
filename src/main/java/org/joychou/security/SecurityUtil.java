@@ -283,6 +283,19 @@ public class SecurityUtil {
         return sb.toString();
     }
 
+    /**
+     * Remove CR and LF characters so the value is safe to place in an HTTP header (CWE-113).
+     *
+     * @param value untrusted header value, may be null
+     * @return the value without CR/LF, or null if the input is null
+     */
+    public static String cleanCRLF(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replace("\r", "").replace("\n", "");
+    }
+
     public static void main(String[] args) {
     }
 
