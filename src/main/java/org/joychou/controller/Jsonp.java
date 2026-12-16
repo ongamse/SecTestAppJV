@@ -131,6 +131,10 @@ public class Jsonp {
 
         String callback = request.getParameter("fastjsonpCallback");
         if (StringUtils.isNotBlank(callback)) {
+            // Only plain JS identifiers / dotted names are allowed as the callback.
+            if (!callback.matches("^[A-Za-z_$][A-Za-z0-9_$.]{0,127}$")) {
+                return "error";
+            }
             JSONPObject jsonpObj = new JSONPObject(callback);
             jsonpObj.addParameter(csrfToken);
             return jsonpObj.toString();
