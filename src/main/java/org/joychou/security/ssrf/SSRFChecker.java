@@ -1,8 +1,10 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.util.ArrayList;
 
@@ -66,7 +68,7 @@ public class SSRFChecker {
         try {
             do {
                 // 判断当前请求的URL是否是内网ip
-                if (isInternalIpByUrl(finalUrl)) {
+                if (isInternalIpByUrl(finalUrl) || !isSafeHttpUrl(finalUrl)) {
                     logger.error("[-] SSRF check failed. Dangerous url: " + finalUrl);
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
@@ -96,6 +98,102 @@ public class SSRFChecker {
             return true;  // 如果异常了，认为是安全的，防止是超时导致的异常而验证不成功。
         }
         return true; // 默认返回true
+    }
+
+
+    /**
+     * Validate that the url is an absolute http/https url without user info and that every
+     * address its host resolves to is a public address. Redirects must be validated again
+     * by the caller (or disabled).
+     *
+     * @param url untrusted url
+     * @return the validated url
+     * @throws SSRFException if the url is not safe to request
+     */
+    public static String requireSafeHttpUrl(String url) {
+        if (null == url) {
+            throw new SSRFException("[-] SSRF check failed. Url is null");
+        }
+        URI uri;
+        try {
+            uri = new URI(url.trim());
+        } catch (URISyntaxException e) {
+            throw new SSRFException("[-] SSRF check failed. Illegal url");
+        }
+        String scheme = uri.getScheme();
+        if (null == scheme || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+            throw new SSRFException("[-] SSRF check failed. Only http or https is allowed");
+        }
+        String host = uri.getHost();
+        if (null == host || host.isEmpty() || null != uri.getUserInfo() || !isSafeHost(host)) {
+            throw new SSRFException("[-] SSRF check failed. Dangerous url");
+        }
+        return uri.toString();
+    }
+
+
+    /**
+     * Boolean version of {@link #requireSafeHttpUrl(String)}.
+     */
+    public static boolean isSafeHttpUrl(String url) {
+        try {
+            requireSafeHttpUrl(url);
+            return true;
+        } catch (SSRFException e) {
+            return false;
+        }
+    }
+
+
+    /**
+     * Resolve the host and check that none of its addresses is loopback, any-local, link-local
+     * (including cloud metadata 169.254.0.0/16), site-local, unique-local, shared address space
+     * (100.64.0.0/10), multicast or in the configured block subnets.
+     *
+     * @return true only if the host resolves and all addresses are public
+     */
+    public static boolean isSafeHost(String host) {
+        if (StringUtils.isEmpty(host)) {
+            return false;
+        }
+        String h = host;
+        if (h.startsWith("[") && h.endsWith("]")) {
+            h = h.substring(1, h.length() - 1);
+        }
+        try {
+            InetAddress[] addresses = InetAddress.getAllByName(h);
+            if (addresses.length == 0) {
+                return false;
+            }
+            for (InetAddress address : addresses) {
+                if (isBlockedAddress(address)) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            logger.error("isSafeHost exception " + e.getMessage());
+            return false;
+        }
+    }
+
+
+    private static boolean isBlockedAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] b = address.getAddress();
+        if (address instanceof Inet4Address) {
+            int o0 = b[0] & 0xff;
+            int o1 = b[1] & 0xff;
+            if (o0 == 0 || (o0 == 100 && o1 >= 64 && o1 <= 127)) {
+                return true;
+            }
+            return isInternalIp(address.getHostAddress());
+        }
+        // IPv6 unique local address fc00::/7
+        return (b[0] & 0xfe) == 0xfc;
     }
 
 
@@ -289,12 +387,13 @@ public class SSRFChecker {
      */
     private static String url2host(String url) {
         try {
+            if (null == url || !SecurityUtil.isHttp(url)) {
+                return "";
+            }
             // use URI instead of URL
             URI u = new URI(url);
-            if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
-            }
-            return "";
+            String host = u.getHost();
+            return null == host ? "" : host;
         } catch (Exception e) {
             return "";
         }
