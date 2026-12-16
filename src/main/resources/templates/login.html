@@ -38,6 +38,17 @@
     var tokenHeader = {};
     tokenHeader[csrfToken.tokenName] = csrfToken.tokenValue;  // header must be a object
 
+    // Only follow http(s) redirects to this origin (blocks javascript:/data: and off-site URLs).
+    function isSameOriginHttpUrl(url) {
+        try {
+            var target = new URL(url, window.location.href);
+            return (target.protocol === "http:" || target.protocol === "https:")
+                && target.origin === window.location.origin;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function login() {
         var username = $("input[name='username']").val();
         var password = $("input[name='password']").val();
@@ -53,7 +64,7 @@
             success: function (r) {
                 if (r.code == "0") {
                     // alert(r.message);
-                    if (r.redirectUrl == '') {
+                    if (r.redirectUrl == '' || !isSameOriginHttpUrl(r.redirectUrl)) {
                         location.href = ctx + "index";
                     } else {
                         location.href = r.redirectUrl;
