@@ -126,7 +126,7 @@ public class SSRF {
             String safeUrl = SSRFChecker.requireSafeHttpUrl(url);
             String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
             // download
-            response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
+            response.setHeader("content-disposition", "attachment;fileName=" + SecurityUtil.sanitizeHeaderValue(downLoadImgFileName));
 
             HttpURLConnection conn = (HttpURLConnection) new URL(safeUrl).openConnection();
             conn.setInstanceFollowRedirects(false);
