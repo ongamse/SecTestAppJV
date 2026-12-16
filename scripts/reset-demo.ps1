@@ -39,9 +39,18 @@ function Invoke-Git {
     $prev = $ErrorActionPreference
     $ErrorActionPreference = 'Continue' # git writes progress to stderr; rely on the exit code instead
     try {
-        $out = & git @args 2>&1 | ForEach-Object { "$_" }
-        if ($LASTEXITCODE -ne 0) { throw "git $($args -join ' ') failed:`n$($out -join "`n")" }
-        $out
+        $transient = 'unable to access|Connection was reset|Recv failure|timed out|Could not resolve|early EOF|RPC failed'
+        for ($attempt = 1; $attempt -le 4; $attempt++) {
+            $out = & git @args 2>&1 | ForEach-Object { "$_" }
+            if ($LASTEXITCODE -eq 0) { return $out }
+            $text = $out -join "`n"
+            if ($attempt -lt 4 -and $text -match $transient) {
+                Write-Warning "git $($args[0]) hit a network error, retrying ($attempt/3)..."
+                Start-Sleep -Seconds (2 * $attempt)
+                continue
+            }
+            throw "git $($args -join ' ') failed:`n$text"
+        }
     } finally {
         $ErrorActionPreference = $prev
     }
