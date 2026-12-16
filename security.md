@@ -69,3 +69,27 @@ Every remediation must ship with a regression test that fails without the fix an
   - `tm_security_demo_remediation_tests` — full build and test suite; fails if no tests exist.
   - `tm_security_demo_remediation_regression` — runs only `Remediation*Test` (`mvn -Dtest='Remediation*Test' test`); fails if none are found.
 - Do not delete or weaken an existing test to make a fix pass; fix the code instead.
+
+<!-- harness-remediation:sec-jsonp-callback -->
+### sec-jsonp-callback — Allowlist JSONP callbacks
+
+JSONP callback names are emitted as JavaScript, so WebUtils.json2Jsonp accepts only a plain identifier or dotted path and returns an error otherwise. Reuse it for any new JSONP endpoint.
+<!-- /harness-remediation -->
+
+<!-- harness-remediation:sec-owner-check -->
+### sec-owner-check — Authorize per-user lookups
+
+SQLI endpoints that return per-user records call the private checkOwner helper, which compares the authenticated principal with the requested user (or requires ADMIN). Apply the same check to any new endpoint that returns per-user data.
+<!-- /harness-remediation -->
+
+<!-- harness-remediation:sec-cors-origin-allowlist -->
+### sec-cors-origin-allowlist — Reflect only allowlisted CORS origins
+
+Never echo the request Origin header. Reflect only the value returned by SecurityUtil.checkURL, add Vary: Origin, and send no ACAO header when Origin is absent.
+<!-- /harness-remediation -->
+
+<!-- harness-remediation:sec-ssrf-http-helpers -->
+### sec-ssrf-http-helpers — Route outbound fetches through checked helpers
+
+HttpUtils helpers validate URLs with assertSafeUrl or openCheckedStream and disable or re-validate redirects. New outbound HTTP helpers must use these rather than a raw URL sink.
+<!-- /harness-remediation -->
