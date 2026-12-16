@@ -5,7 +5,7 @@ import javax.servlet.http.HttpServletRequest;
 import java.io.*;
 
 import com.google.common.base.Preconditions;
-import org.springframework.web.util.HtmlUtils;
+import java.util.regex.Pattern;
 
 public class WebUtils {
 
@@ -27,8 +27,14 @@ public class WebUtils {
     }
 
 
+    // The callback is emitted as JavaScript, so only a plain identifier / dotted path is accepted.
+    private static final Pattern JSONP_CALLBACK_PATTERN = Pattern.compile("^[a-zA-Z_$][a-zA-Z0-9_$.]{0,127}$");
+
     public static String json2Jsonp(String callback, String jsonStr) {
-        return HtmlUtils.htmlEscape(callback) + "(" + jsonStr + ")";
+        if (callback == null || !JSONP_CALLBACK_PATTERN.matcher(callback).matches()) {
+            return "error";
+        }
+        return callback + "(" + jsonStr + ")";
     }
 
 
