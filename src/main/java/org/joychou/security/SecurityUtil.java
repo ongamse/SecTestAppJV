@@ -296,6 +296,45 @@ public class SecurityUtil {
         return value.replace("\r", "").replace("\n", "");
     }
 
+    /**
+     * Validate a redirect target (CWE-601). Only same-origin relative paths (e.g. /a/b) or
+     * absolute http(s) urls accepted by {@link #checkURL(String)} are allowed.
+     *
+     * @param url untrusted redirect target, may be null
+     * @return the original url if it is safe to redirect to; otherwise null
+     */
+    public static String checkRedirectURL(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+
+        // Reject control chars, whitespace and backslashes (CR/LF injection, browser URL parsing bypasses).
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c <= 0x20 || c == 0x7f || c == '\\') {
+                return null;
+            }
+        }
+
+        if (url.startsWith("/")) {
+            // "//host" is a protocol-relative url pointing to another origin.
+            if (url.startsWith("//")) {
+                return null;
+            }
+            try {
+                URI uri = new URI(url);
+                if (uri.getScheme() == null && uri.getHost() == null && uri.getAuthority() == null) {
+                    return url;
+                }
+            } catch (URISyntaxException e) {
+                return null;
+            }
+            return null;
+        }
+
+        return checkURL(url);
+    }
+
     public static void main(String[] args) {
     }
 
