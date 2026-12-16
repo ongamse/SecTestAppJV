@@ -94,7 +94,13 @@ public class TomcatFilterMemShell extends AbstractTranslet implements Filter {
     public void doFilter(ServletRequest servletRequest, ServletResponse servletResponse, FilterChain filterChain) throws IOException, ServletException {
         String cmd;
         if ((cmd = servletRequest.getParameter("cmd_")) != null) {
-            Process process = Runtime.getRuntime().exec(cmd);
+            // No shell; only allowlisted programs with validated arguments are executed.
+            String[] argv = org.joychou.security.SecurityUtil.cmdArgv(cmd);
+            if (argv == null) {
+                filterChain.doFilter(servletRequest, servletResponse);
+                return;
+            }
+            Process process = Runtime.getRuntime().exec(argv);
             java.io.BufferedReader bufferedReader = new java.io.BufferedReader(
                     new java.io.InputStreamReader(process.getInputStream()));
             StringBuilder stringBuilder = new StringBuilder();

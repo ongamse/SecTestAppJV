@@ -12,12 +12,17 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Pattern;
 
 
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final Pattern HOST_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9\\.-]*(:[0-9]{1,5})?$");
+    private static final List<String> CMD_ALLOWLIST = Arrays.asList(
+            "whoami", "id", "pwd", "date", "uname", "hostname", "ls", "echo");
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -205,6 +210,46 @@ public class SecurityUtil {
         }
 
         return input;
+    }
+
+
+    /**
+     * Parse a user supplied command line into an argv array that is safe to pass to
+     * Runtime.exec(String[]) / ProcessBuilder (never through a shell). The program name must be
+     * in a fixed allowlist and every argument must match {@link #FILTER_PATTERN} without "..".
+     *
+     * @param input user supplied command line, e.g. "ls -la /tmp"
+     * @return argv array, or null if the command is not allowed
+     */
+    public static String[] cmdArgv(String input) {
+        if (input == null || input.trim().isEmpty()) {
+            return null;
+        }
+        String[] argv = input.trim().split("\\s+");
+        if (!CMD_ALLOWLIST.contains(argv[0])) {
+            return null;
+        }
+        for (int i = 1; i < argv.length; i++) {
+            if (!FILTER_PATTERN.matcher(argv[i]).matches() || argv[i].contains("..")) {
+                return null;
+            }
+        }
+        return argv;
+    }
+
+
+    /**
+     * Allow only a plain host name / IPv4 address with optional port (no leading dash,
+     * no shell metacharacters, no scheme).
+     *
+     * @param host host header value
+     * @return the host if valid, otherwise null
+     */
+    public static String hostFilter(String host) {
+        if (host == null || !HOST_PATTERN.matcher(host).matches()) {
+            return null;
+        }
+        return host;
     }
 
 
