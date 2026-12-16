@@ -1,9 +1,11 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
+import java.net.UnknownHostException;
 import java.util.ArrayList;
 
 import org.apache.commons.lang.StringUtils;
@@ -130,6 +132,27 @@ public class SSRFChecker {
         if (StringUtils.isEmpty(strIP)) {
             logger.error("[-] SSRF check failed. IP is empty. " + strIP);
             return true;
+        }
+
+        // SubnetUtils only understands IPv4, so IPv6 literals are checked by address type and fail closed.
+        if (strIP.indexOf(':') >= 0) {
+            try {
+                InetAddress address = InetAddress.getByName(strIP);
+                if (address instanceof Inet4Address) {
+                    strIP = address.getHostAddress(); // IPv4-mapped IPv6 address
+                } else {
+                    boolean internal = address.isAnyLocalAddress() || address.isLoopbackAddress()
+                            || address.isLinkLocalAddress() || address.isSiteLocalAddress()
+                            || address.isMulticastAddress() || (address.getAddress()[0] & 0xfe) == 0xfc;
+                    if (internal) {
+                        logger.error("[-] SSRF check failed. Internal IP: " + strIP);
+                    }
+                    return internal;
+                }
+            } catch (UnknownHostException e) {
+                logger.error("[-] SSRF check failed. Invalid IP: " + strIP);
+                return true;
+            }
         }
 
         ArrayList<String> blackSubnets = WebConfig.getSsrfBlockIps();
