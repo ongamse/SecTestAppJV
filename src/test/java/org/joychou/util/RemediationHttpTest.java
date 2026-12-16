@@ -51,6 +51,27 @@ public class RemediationHttpTest {
         assertFalse(SSRFChecker.isInternalIp("2606:4700:4700::1111"));
     }
 
+    @Test
+    public void httpHelpersRejectInternalAndNonHttpUrls() throws Exception {
+        String[] urls = {"http://127.0.0.1:12345/", "http://[::1]:12345/", "file:///etc/passwd"};
+        for (String url : urls) {
+            assertTrue(HttpUtils.request(url).contains("SSRF check failed"));
+            assertTrue(HttpUtils.httpClient(url).contains("SSRF check failed"));
+            assertTrue(HttpUtils.commonHttpClient(url).contains("SSRF check failed"));
+            assertTrue(HttpUtils.Jsoup(url).contains("SSRF check failed"));
+            assertTrue(HttpUtils.HttpAsyncClients(url).contains("SSRF check failed"));
+            try {
+                HttpUtils.okhttp(url);
+                fail("Expected URL to be rejected: " + url);
+            } catch (IOException expected) {
+                assertEquals("[-] SSRF check failed", expected.getMessage());
+            }
+            // imageIO and IOUtils log and swallow the rejection; they must not throw
+            HttpUtils.imageIO(url);
+            HttpUtils.IOUtils(url);
+        }
+    }
+
     private void assertRejected(String url) throws Exception {
         try {
             HttpUtils.openCheckedStream(url);

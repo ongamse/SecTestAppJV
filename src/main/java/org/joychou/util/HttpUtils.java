@@ -5,7 +5,6 @@ import org.apache.commons.httpclient.HttpClient;
 import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpResponse;
-import org.apache.http.client.fluent.Request;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -25,8 +24,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.*;
 
 /**
@@ -40,8 +39,20 @@ public class HttpUtils {
     public static String commonHttpClient(String url) {
 
         HttpClient client = new HttpClient();
-        GetMethod method = new GetMethod(url);
 
+        try {
+            assertSafeUrl(url);
+            GetMethod method = new GetMethod(url);
+            // do not follow redirects, otherwise a redirect could reach an internal address
+            method.setFollowRedirects(false);
+            return executeCommonsGet(client, method);
+        } catch (IOException e) {
+            return "Error: " + e.getMessage();
+        }
+    }
+
+
+    private static String executeCommonsGet(HttpClient client, GetMethod method) {
         try {
             client.executeMethod(method); // send request
             byte[] resBody = method.getResponseBody();
@@ -58,7 +69,10 @@ public class HttpUtils {
 
     public static String request(String url) {
         try {
-            return Request.Get(url).execute().returnContent().toString();
+            // only http/https, internal addresses rejected, redirects re-validated
+            try (InputStream in = openCheckedStream(url)) {
+                return new String(IOUtils.toByteArray(in), StandardCharsets.UTF_8);
+            }
         } catch (Exception e) {
             return e.getMessage();
         }
@@ -71,10 +85,11 @@ public class HttpUtils {
 
         try {
 
+            assertSafeUrl(url);
             CloseableHttpClient client = HttpClients.createDefault();
             HttpGet httpGet = new HttpGet(url);
-            // set redirect enable false
-            // httpGet.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
+            // do not follow redirects, otherwise a redirect could reach an internal address
+            httpGet.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
             HttpResponse httpResponse = client.execute(httpGet); // send request
             BufferedReader rd = new BufferedReader(new InputStreamReader(httpResponse.getEntity().getContent()));
 
@@ -184,8 +199,9 @@ public class HttpUtils {
      */
     public static String Jsoup(String url) {
         try {
+            assertSafeUrl(url);
             Document doc = Jsoup.connect(url)
-//                    .followRedirects(false)
+                    .followRedirects(false) // a redirect could reach an internal address
                     .timeout(3000)
                     .cookie("name", "joychou") // request cookies
                     .execute().parse();
@@ -202,8 +218,10 @@ public class HttpUtils {
      * UserAgent is <code>okhttp/2.5.0</code>.
      */
     public static String okhttp(String url) throws IOException {
+        assertSafeUrl(url);
         OkHttpClient client = new OkHttpClient();
-//         client.setFollowRedirects(false);
+        // do not follow redirects, otherwise a redirect could reach an internal address
+        client.setFollowRedirects(false);
         com.squareup.okhttp.Request ok_http = new com.squareup.okhttp.Request.Builder().url(url).build();
         return client.newCall(ok_http).execute().body().string();
     }
@@ -217,9 +235,9 @@ public class HttpUtils {
      * @param url http request url
      */
     public static void imageIO(String url) {
-        try {
-            URL u = new URL(url);
-            ImageIO.read(u); // send request
+        // only http/https, internal addresses rejected, redirects re-validated
+        try (InputStream in = openCheckedStream(url)) {
+            ImageIO.read(in); // send request
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
@@ -234,8 +252,9 @@ public class HttpUtils {
      * @param url http request url
      */
     public static void IOUtils(String url) {
-        try {
-            IOUtils.toByteArray(URI.create(url));
+        // only http/https, internal addresses rejected, redirects re-validated
+        try (InputStream in = openCheckedStream(url)) {
+            IOUtils.toByteArray(in);
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
