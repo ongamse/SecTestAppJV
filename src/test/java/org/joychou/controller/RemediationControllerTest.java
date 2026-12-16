@@ -3,6 +3,7 @@ package org.joychou.controller;
 import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.access.AccessDeniedException;
 
 import javax.servlet.http.HttpServletResponse;
 import java.nio.file.Files;
@@ -12,6 +13,7 @@ import java.util.Base64;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.fail;
 
 public class RemediationControllerTest {
 
@@ -48,6 +50,28 @@ public class RemediationControllerTest {
 
         assertEquals(HttpServletResponse.SC_MOVED_PERMANENTLY, response.getStatus());
         assertEquals("/account", response.getHeader("Location"));
+    }
+
+    @Test
+    public void sqliLookupRejectsOtherUsersAndAnonymous() {
+        SQLI controller = new SQLI();
+
+        MockHttpServletRequest anonymous = new MockHttpServletRequest();
+        assertDenied(controller, "joychou", anonymous);
+
+        MockHttpServletRequest other = new MockHttpServletRequest();
+        other.setUserPrincipal(() -> "joychou");
+        other.addUserRole("USER");
+        assertDenied(controller, "admin", other);
+    }
+
+    private static void assertDenied(SQLI controller, String username, MockHttpServletRequest request) {
+        try {
+            controller.mybatisSec01(username, request);
+            fail("expected AccessDeniedException");
+        } catch (AccessDeniedException expected) {
+            // access to another user's record must be denied
+        }
     }
 
     @Test
