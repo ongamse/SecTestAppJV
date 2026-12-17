@@ -24,6 +24,21 @@ public class SecurityUtil {
 
 
     /**
+     * Remove CR, LF and NUL characters from a value before it is written into an HTTP header,
+     * which prevents CRLF (response splitting) injection.
+     *
+     * @param value untrusted header value
+     * @return the value without CR/LF/NUL; null stays null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replaceAll("[\\r\\n\\u0000]", "");
+    }
+
+
+    /**
      * Determine if the URL starts with HTTP.
      *
      * @param url url
