@@ -12,6 +12,7 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public class RemediationBaselineTest {
 
@@ -86,6 +87,16 @@ public class RemediationBaselineTest {
         assertEquals(rejected, org.joychou.util.HttpUtils.Jsoup("http://untrusted.example/"));
         assertEquals(rejected, org.joychou.util.HttpUtils.HttpAsyncClients("http://untrusted.example/"));
         assertEquals(rejected, org.joychou.util.HttpUtils.okhttp(null));
+    }
+
+    @Test
+    public void userLookupRequiresOwnershipOrAdmin() {
+        assertTrue(org.joychou.controller.SQLI.isAllowedToAccess("joychou", false, "joychou"));
+        assertTrue(org.joychou.controller.SQLI.isAllowedToAccess("admin", true, "joychou"));
+        assertFalse(org.joychou.controller.SQLI.isAllowedToAccess("joychou", false, "admin"));
+        assertFalse(org.joychou.controller.SQLI.isAllowedToAccess("joychou", false, null));
+        assertFalse(org.joychou.controller.SQLI.isAllowedToAccess(null, false, "joychou"));
+        assertFalse(org.joychou.controller.SQLI.isAllowedToAccess(null, true, "joychou"));
     }
 
     @Test

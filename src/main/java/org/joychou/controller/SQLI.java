@@ -7,9 +7,14 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.Principal;
 import java.sql.*;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -48,6 +53,37 @@ public class SQLI {
 
     @Resource
     private UserMapper userMapper;
+
+
+    /**
+     * Pure ownership decision: the authenticated caller may read the record of {@code requestedUsername}
+     * only if it is their own record, or if the caller has the ADMIN role.
+     */
+    public static boolean isAllowedToAccess(String authenticatedName, boolean isAdmin, String requestedUsername) {
+        if (authenticatedName == null) {
+            return false;
+        }
+        if (isAdmin) {
+            return true;
+        }
+        if (requestedUsername == null) {
+            return false;
+        }
+        return MessageDigest.isEqual(authenticatedName.getBytes(StandardCharsets.UTF_8),
+                requestedUsername.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Authorization check (IDOR) for endpoints that look up a user record by a request-supplied username.
+     * Uses the Spring Security session principal; fails closed with {@link AccessDeniedException} (HTTP 403).
+     */
+    private static void checkUserAccess(HttpServletRequest request, String username) {
+        Principal principal = request.getUserPrincipal();
+        String name = (principal == null) ? null : principal.getName();
+        if (!isAllowedToAccess(name, request.isUserInRole("ADMIN"), username)) {
+            throw new AccessDeniedException("Access to the requested user record is denied.");
+        }
+    }
 
 
     /**
@@ -100,7 +136,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
+        checkUserAccess(request, username);
+
 
         StringBuilder result = new StringBuilder();
         try {
@@ -144,7 +182,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a">http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a</a>
      */
     @RequestMapping("/jdbc/ps/vuln")
-    public String jdbc_ps_vuln(@RequestParam("username") String username) {
+    public String jdbc_ps_vuln(@RequestParam("username") String username, HttpServletRequest request) {
+        checkUserAccess(request, username);
+
 
         StringBuilder result = new StringBuilder();
         try {
@@ -188,7 +228,8 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        checkUserAccess(request, username);
         return userMapper.findByUserNameVuln01(username);
     }
 
@@ -198,7 +239,8 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
+    public List<User> mybatisVuln02(@RequestParam("username") String username, HttpServletRequest request) {
+        checkUserAccess(request, username);
         return userMapper.findByUserNameVuln02(username);
     }
 
@@ -220,7 +262,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec01?username=joychou">http://localhost:8080/sqli/mybatis/sec01?username=joychou</a>
      */
     @GetMapping("/mybatis/sec01")
-    public User mybatisSec01(@RequestParam("username") String username) {
+    public User mybatisSec01(@RequestParam("username") String username, HttpServletRequest request) {
+        checkUserAccess(request, username);
         return userMapper.findByUserName(username);
     }
 
