@@ -9,8 +9,20 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.multipart.MultipartFile;
 
+import org.xml.sax.InputSource;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import javax.xml.XMLConstants;
+import javax.xml.parsers.ParserConfigurationException;
+import javax.xml.parsers.SAXParser;
+import javax.xml.parsers.SAXParserFactory;
 import java.io.FileInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 
 /**
@@ -34,7 +46,44 @@ public class xlsxStreamerXXE {
 
     @PostMapping("/readxlsx")
     public void xllx_streamer_xxe(MultipartFile file) throws IOException {
+        rejectDoctype(file.getInputStream());
         StreamingReader.builder().open(file.getInputStream());
+    }
+
+
+    /**
+     * xlsx-streamer 2.0.0 parses the XML parts of the workbook with an unhardened parser.
+     * Pre-validate every XML part with a parser that disallows DOCTYPE declarations
+     * (so no external entities / DTDs can be used) and reject the upload otherwise.
+     */
+    private static void rejectDoctype(InputStream in) throws IOException {
+        try (ZipInputStream zis = new ZipInputStream(in)) {
+            SAXParserFactory spf = SAXParserFactory.newInstance();
+            spf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            spf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            spf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            spf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            SAXParser parser = spf.newSAXParser();
+
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                String name = entry.getName().toLowerCase();
+                if (entry.isDirectory() || !(name.endsWith(".xml") || name.endsWith(".rels"))) {
+                    continue;
+                }
+                // do not let the parser close the underlying zip stream
+                InputStream part = new FilterInputStream(zis) {
+                    @Override
+                    public void close() {
+                        // keep the zip stream open
+                    }
+                };
+                parser.reset();
+                parser.parse(new InputSource(part), new DefaultHandler());
+            }
+        } catch (ParserConfigurationException | SAXException e) {
+            throw new IOException("Invalid or unsafe xlsx file", e);
+        }
     }
 
 
