@@ -53,7 +53,8 @@
             success: function (r) {
                 if (r.code == "0") {
                     // alert(r.message);
-                    if (r.redirectUrl == '') {
+                    // Only follow http(s) redirects; never javascript:/data: URLs.
+                    if (r.redirectUrl == '' || !/^https?:\/\//i.test(r.redirectUrl)) {
                         location.href = ctx + "index";
                     } else {
                         location.href = r.redirectUrl;

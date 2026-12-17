@@ -18,7 +18,24 @@ import java.util.regex.Pattern;
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final java.util.Set<String> ALLOWED_COMMANDS = new java.util.HashSet<String>(
+            java.util.Arrays.asList("whoami", "id", "date", "uname", "hostname", "pwd", "uptime", "ls"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
+
+
+    /**
+     * Remove CR, LF and NUL characters from a value before it is written into an HTTP header,
+     * which prevents CRLF (response splitting) injection.
+     *
+     * @param value untrusted header value
+     * @return the value without CR/LF/NUL; null stays null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replaceAll("[\\r\\n\\u0000]", "");
+    }
 
 
     /**
@@ -102,6 +119,76 @@ public class SecurityUtil {
 
 
     /**
+     * Validate a CORS request origin against the safe-domain allowlist ({@link #checkURL(String)}).
+     * Only a bare origin (scheme://host[:port], no user info, path, query or fragment) is accepted,
+     * so the returned value is safe to echo in <code>Access-Control-Allow-Origin</code>.
+     *
+     * @param origin value of the request Origin header
+     * @return the origin if it is allowlisted; otherwise null
+     */
+    public static String safeCorsOrigin(String origin) {
+        if (origin == null || checkURL(origin) == null) {
+            return null;
+        }
+        try {
+            URI uri = new URI(origin);
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null
+                    || uri.getFragment() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())) {
+                return null;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        return sanitizeHeaderValue(origin);
+    }
+
+
+    /**
+     * Validate a user supplied redirect target. Only two forms are accepted:
+     * <ul>
+     *   <li>a same-site absolute path (<code>/foo/bar</code>, never <code>//host</code> or <code>/\host</code>);</li>
+     *   <li>an http/https url whose strictly parsed host passes {@link #checkURL(String)} and which
+     *       carries no user info.</li>
+     * </ul>
+     * Backslashes, whitespace and control characters are always rejected, so the host cannot be
+     * interpreted differently by the browser than by the server.
+     *
+     * @param url the redirect target
+     * @return the original url if it is safe to redirect to; otherwise null
+     */
+    public static String safeRedirectUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '\\' || c <= 0x20 || c == 0x7f) {
+                return null;
+            }
+        }
+        if (url.charAt(0) == '/') {
+            if (url.length() > 1 && url.charAt(1) == '/') {
+                return null;
+            }
+            return url;
+        }
+        if (checkURL(url) == null) {
+            return null;
+        }
+        try {
+            URI uri = new URI(url);
+            if (uri.getUserInfo() != null || uri.getHost() == null) {
+                return null;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        return url;
+    }
+
+
+    /**
      * 通过自定义白名单域名处理SSRF漏洞。如果URL范围收敛，强烈建议使用该方案。
      * 这是最简单也最有效的修复方式。因为SSRF都是发起URL请求时造成，大多数场景是图片场景，一般图片的域名都是CDN或者OSS等，所以限定域名白名单即可完成SSRF漏洞修复。
      *
@@ -147,6 +234,59 @@ public class SecurityUtil {
             return false;
         }
         return !SSRFChecker.isInternalIpByUrl(url);
+    }
+
+    /**
+     * Validate a url before making an outbound request: http/https only and every resolved
+     * address must be public. Callers must also disable redirects.
+     *
+     * @param url The url that needs to check.
+     * @return Safe url returns true. Dangerous url returns false.
+     */
+    public static boolean isSafeOutboundUrl(String url) {
+        return SSRFChecker.isSafeOutboundUrl(url);
+    }
+
+    /**
+     * Validate a user supplied JDBC url before {@link java.sql.DriverManager#getConnection(String)}.
+     * The url must be <code>jdbc:&lt;subprotocol&gt;://host[:port][,host[:port]...]/dbname</code> with
+     * a plain database name (no <code>?</code> / <code>;</code> driver properties, which can load
+     * arbitrary classes or files) and every host must resolve to public addresses only.
+     *
+     * @param jdbcUrl     the jdbc url
+     * @param subprotocol expected subprotocol, e.g. postgresql or db2
+     * @return true if the url may be connected to
+     */
+    public static boolean isSafeJdbcUrl(String jdbcUrl, String subprotocol) {
+        String prefix = "jdbc:" + subprotocol + "://";
+        if (jdbcUrl == null || !jdbcUrl.startsWith(prefix)) {
+            return false;
+        }
+        String rest = jdbcUrl.substring(prefix.length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) {
+            return false;
+        }
+        String authority = rest.substring(0, slash);
+        String database = rest.substring(slash + 1);
+        if (!database.matches("[A-Za-z0-9_.-]*")) {
+            return false;
+        }
+        try {
+            for (String hostPort : authority.split(",", -1)) {
+                URI uri = new URI("http://" + hostPort);
+                if (uri.getHost() == null || uri.getUserInfo() != null || uri.getPath() != null && !uri.getPath().isEmpty()
+                        || !hostPort.equals(uri.getAuthority())) {
+                    return false;
+                }
+                if (!SSRFChecker.isPublicHost(uri.getHost())) {
+                    return false;
+                }
+            }
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -205,6 +345,34 @@ public class SecurityUtil {
         }
 
         return input;
+    }
+
+
+    /**
+     * Parse a user supplied command line into an argv list that is safe to hand to
+     * {@link ProcessBuilder} (no shell). The executable must be in a fixed allowlist and every
+     * argument must match {@link #FILTER_PATTERN}.
+     *
+     * @param cmd whitespace separated command line
+     * @return argv list, or null if the command is not allowed
+     */
+    public static java.util.List<String> parseAllowedCommand(String cmd) {
+        if (cmd == null || cmd.trim().isEmpty()) {
+            return null;
+        }
+        String[] tokens = cmd.trim().split("\\s+");
+        if (!ALLOWED_COMMANDS.contains(tokens[0])) {
+            return null;
+        }
+        java.util.List<String> argv = new ArrayList<String>();
+        argv.add(tokens[0]);
+        for (int i = 1; i < tokens.length; i++) {
+            if (cmdFilter(tokens[i]) == null) {
+                return null;
+            }
+            argv.add(tokens[i]);
+        }
+        return argv;
     }
 
 

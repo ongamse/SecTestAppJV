@@ -7,6 +7,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.HtmlUtils;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -59,7 +60,7 @@ public class FileUpload {
         try {
             // Get the file and save it somewhere
             byte[] bytes = file.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + file.getOriginalFilename());
+            Path path = resolveUploadPath(file.getOriginalFilename());
             Files.write(path, bytes);
 
             redirectAttributes.addFlashAttribute("message",
@@ -141,7 +142,7 @@ public class FileUpload {
         try {
             // Get the file and save it somewhere
             byte[] bytes = multifile.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + multifile.getOriginalFilename());
+            Path path = resolveUploadPath(multifile.getOriginalFilename());
             Files.write(path, bytes);
         } catch (IOException e) {
             logger.error(e.toString());
@@ -151,11 +152,55 @@ public class FileUpload {
 
         logger.info("[+] Safe file. Suffix: {}, MIME: {}", Suffix, mimeType);
         logger.info("[+] Successfully uploaded {}", filePath);
-        return String.format("You successfully uploaded '%s'", filePath);
+        return String.format("You successfully uploaded '%s'", HtmlUtils.htmlEscape(filePath));
+    }
+
+    /**
+     * Reduce a client-supplied file name to its last path segment.
+     * Returns null when no usable name remains.
+     */
+    private static String baseName(String name) {
+        if (name == null) {
+            return null;
+        }
+        String n = name.replace('\\', '/');
+        n = n.substring(n.lastIndexOf('/') + 1);
+        if (n.isEmpty() || n.equals(".") || n.equals("..") || n.indexOf('\0') != -1) {
+            return null;
+        }
+        return n;
+    }
+
+    /**
+     * Resolve a client-supplied file name inside UPLOADED_FOLDER and ensure it cannot escape it.
+     */
+    private static Path resolveUploadPath(String name) throws IOException {
+        String n = baseName(name);
+        if (n == null) {
+            throw new IOException("Illegal file name");
+        }
+        Path base = Paths.get(UPLOADED_FOLDER).toAbsolutePath().normalize();
+        Path target = base.resolve(n).normalize();
+        if (!target.startsWith(base) || target.equals(base)) {
+            throw new IOException("Illegal file path");
+        }
+        return target;
     }
 
     private void deleteFile(String filePath) {
-        File delFile = new File(filePath);
+        Path delPath;
+        try {
+            Path base = Paths.get(UPLOADED_FOLDER).toAbsolutePath().normalize();
+            delPath = Paths.get(filePath).toAbsolutePath().normalize();
+            if (!delPath.startsWith(base)) {
+                logger.info("Refusing to delete file outside upload folder");
+                return;
+            }
+        } catch (RuntimeException e) {
+            logger.info("Invalid file path, delete skipped");
+            return;
+        }
+        File delFile = delPath.toFile();
         if(delFile.isFile() && delFile.exists()) {
             if (delFile.delete()) {
                 logger.info("[+] " + filePath + " delete successfully!");
