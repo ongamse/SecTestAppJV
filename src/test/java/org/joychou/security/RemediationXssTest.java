@@ -48,6 +48,29 @@ public class RemediationXssTest {
     }
 
     @Test
+    public void forgedIpHeaderIgnoredFromUntrustedPeer() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("203.0.113.5");
+        req.addHeader("X-Real-IP", "10.0.0.1");
+        assertEquals("203.0.113.5", IPForge.proxy(req));
+    }
+
+    @Test
+    public void ipHeaderHonoredOnlyFromTrustedProxy() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("192.0.2.10");
+        req.addHeader("X-Real-IP", "198.51.100.7");
+        System.setProperty("ip.trusted.proxies", "192.0.2.10, 192.0.2.11");
+        try {
+            assertEquals("198.51.100.7", IPForge.proxy(req));
+            req.setRemoteAddr("203.0.113.5");
+            assertEquals("203.0.113.5", IPForge.proxy(req));
+        } finally {
+            System.clearProperty("ip.trusted.proxies");
+        }
+    }
+
+    @Test
     public void spelResultIsEncoded() {
         assertEquals("&lt;b&gt;", new SpEL().rce("'<b>'"));
     }

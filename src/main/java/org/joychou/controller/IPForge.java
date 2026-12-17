@@ -32,16 +32,42 @@ public class IPForge {
     @RequestMapping("/proxy")
     @ResponseBody
     public static String proxy(HttpServletRequest request) {
-        String ip = request.getHeader("X-Real-IP");
-        if (StringUtils.isNotBlank(ip)) {
-            return HtmlUtils.htmlEscape(ip);
-        } else {
-            String remoteAddr = request.getRemoteAddr();
-            if (StringUtils.isNotBlank(remoteAddr)) {
-                return HtmlUtils.htmlEscape(remoteAddr);
+        String remoteAddr = request.getRemoteAddr();
+        // X-Real-IP is client controlled; only honor it when the direct peer is a trusted proxy.
+        if (isTrustedProxy(remoteAddr)) {
+            String ip = request.getHeader("X-Real-IP");
+            if (StringUtils.isNotBlank(ip)) {
+                return HtmlUtils.htmlEscape(ip.trim());
             }
         }
+        if (StringUtils.isNotBlank(remoteAddr)) {
+            return HtmlUtils.htmlEscape(remoteAddr);
+        }
         return "";
+    }
+
+    /**
+     * Trusted proxy addresses are configured (comma separated, exact match) through the
+     * system property or environment variable "ip.trusted.proxies" / "IP_TRUSTED_PROXIES".
+     * Empty by default, so forwarded headers are ignored unless explicitly configured.
+     */
+    private static boolean isTrustedProxy(String remoteAddr) {
+        if (StringUtils.isBlank(remoteAddr)) {
+            return false;
+        }
+        String configured = System.getProperty("ip.trusted.proxies");
+        if (StringUtils.isBlank(configured)) {
+            configured = System.getenv("IP_TRUSTED_PROXIES");
+        }
+        if (StringUtils.isBlank(configured)) {
+            return false;
+        }
+        for (String proxy : configured.split(",")) {
+            if (remoteAddr.equals(proxy.trim())) {
+                return true;
+            }
+        }
+        return false;
     }
 
 
