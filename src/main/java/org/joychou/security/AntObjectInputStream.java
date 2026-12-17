@@ -4,6 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * RASP：Hook java/io/ObjectInputStream类的resolveClass方法
@@ -14,6 +17,17 @@ import java.io.*;
 public class AntObjectInputStream extends ObjectInputStream {
 
     protected final Logger logger= LoggerFactory.getLogger(AntObjectInputStream.class);
+
+    private static final Set<String> ALLOWED_CLASSES = new HashSet<String>(Arrays.asList(
+            "org.joychou.security.AntObjectInputStream$MyObject",
+            "org.joychou.dao.User",
+            "java.lang.String",
+            "java.lang.Number",
+            "java.lang.Integer",
+            "java.lang.Long",
+            "java.lang.Boolean",
+            // primitive array / primitive type codes
+            "B", "I", "J", "Z"));
 
     public AntObjectInputStream(InputStream inputStream) throws IOException {
         super(inputStream);
@@ -46,7 +60,38 @@ public class AntObjectInputStream extends ObjectInputStream {
             }
         }
 
+        // Allowlist: only explicitly permitted classes may be deserialized.
+        if (!ALLOWED_CLASSES.contains(elementType(className))) {
+            throw new InvalidClassException("Unauthorized deserialization attempt", className);
+        }
+
         return super.resolveClass(desc);
+    }
+
+    /**
+     * Dynamic proxies are never needed here and are a common gadget vector.
+     */
+    @Override
+    protected Class<?> resolveProxyClass(String[] interfaces) throws IOException, ClassNotFoundException {
+        throw new InvalidClassException("Unauthorized deserialization attempt", "proxy");
+    }
+
+    /**
+     * Strip array notation, e.g. "[Ljava.lang.String;" -> "java.lang.String".
+     */
+    private static String elementType(String className) {
+        int i = 0;
+        while (i < className.length() && className.charAt(i) == '[') {
+            i++;
+        }
+        if (i == 0) {
+            return className;
+        }
+        if (className.length() > i + 1 && className.charAt(i) == 'L' && className.endsWith(";")) {
+            return className.substring(i + 1, className.length() - 1);
+        }
+        // primitive array, e.g. "[B"
+        return className.substring(i);
     }
 
     public static void main(String args[]) throws Exception{
