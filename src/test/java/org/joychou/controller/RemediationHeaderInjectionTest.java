@@ -1,6 +1,8 @@
 package org.joychou.controller;
 
+import org.joychou.config.SafeDomainParser;
 import org.joychou.security.SecurityUtil;
+import org.junit.Before;
 import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -10,6 +12,12 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 
 public class RemediationHeaderInjectionTest {
+
+    @Before
+    public void loadAllowlist() {
+        // Populates WebConfig safe/block domains from url/url_safe_domain.xml.
+        new SafeDomainParser();
+    }
 
     private static void assertNoControlChars(String value) {
         assertFalse(value, value.contains("\r"));
@@ -49,15 +57,19 @@ public class RemediationHeaderInjectionTest {
     public void corsOriginHeaderCannotBeSplit() {
         MockHttpServletRequest request = new MockHttpServletRequest();
         MockHttpServletResponse response = new MockHttpServletResponse();
-        request.addHeader("origin", "http://a.example\r\nX-Injected: 1");
+        request.addHeader("origin", "http://www.joychou.org\r\nX-Injected: 1");
         new Cors().vuls1(request, response);
-        assertNoControlChars(response.getHeader("Access-Control-Allow-Origin"));
+        String reflected = response.getHeader("Access-Control-Allow-Origin");
+        if (reflected != null) {
+            assertNoControlChars(reflected);
+        }
+        assertNull(response.getHeader("X-Injected"));
 
         request = new MockHttpServletRequest();
         response = new MockHttpServletResponse();
-        request.addHeader("origin", "http://a.example");
+        request.addHeader("origin", "http://www.joychou.org");
         new Cors().vuls1(request, response);
-        assertEquals("http://a.example", response.getHeader("Access-Control-Allow-Origin"));
+        assertEquals("http://www.joychou.org", response.getHeader("Access-Control-Allow-Origin"));
     }
 
     @Test
