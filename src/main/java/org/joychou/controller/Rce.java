@@ -200,16 +200,17 @@ public class Rce {
         secure.setMethodDefinitionAllowed(false);
         secure.setPackageAllowed(false);
         secure.setIndirectImportCheckEnabled(true);
-        secure.setAllowedImports(Collections.<String>emptyList());
-        secure.setAllowedStarImports(Collections.<String>emptyList());
-        secure.setAllowedStaticImports(Collections.<String>emptyList());
-        secure.setAllowedStaticStarImports(Collections.<String>emptyList());
-        secure.setAllowedStatements(Arrays.<Class<? extends Statement>>asList(
+        // Whitelist setter names of the Groovy 2.4.x API (Spring Boot 1.5.x managed version).
+        secure.setImportsWhitelist(Collections.<String>emptyList());
+        secure.setStarImportsWhitelist(Collections.<String>emptyList());
+        secure.setStaticImportsWhitelist(Collections.<String>emptyList());
+        secure.setStaticStarImportsWhitelist(Collections.<String>emptyList());
+        secure.setStatementsWhitelist(Arrays.<Class<? extends Statement>>asList(
                 BlockStatement.class, ExpressionStatement.class, ReturnStatement.class));
-        secure.setAllowedExpressions(Arrays.<Class<? extends Expression>>asList(
+        secure.setExpressionsWhitelist(Arrays.<Class<? extends Expression>>asList(
                 ConstantExpression.class, BinaryExpression.class, UnaryMinusExpression.class,
                 UnaryPlusExpression.class, BooleanExpression.class, TernaryExpression.class));
-        secure.setAllowedTokens(Arrays.asList(
+        secure.setTokensWhitelist(Arrays.asList(
                 Types.PLUS, Types.MINUS, Types.MULTIPLY, Types.DIVIDE, Types.MOD,
                 Types.COMPARE_EQUAL, Types.COMPARE_NOT_EQUAL, Types.COMPARE_LESS_THAN,
                 Types.COMPARE_LESS_THAN_EQUAL, Types.COMPARE_GREATER_THAN,
