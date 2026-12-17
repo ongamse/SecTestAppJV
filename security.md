@@ -10,7 +10,6 @@ Every remediation must ship with a regression test that fails without the fix an
 - Cover both directions: the malicious input is rejected, and the legitimate input still works.
 - Keep tests self-contained (no network, no running server); use `MockHttpServletRequest`/`MockHttpServletResponse` and call controllers directly.
 - Validate locally with `mvn -B verify` before pushing. Harness validation runs these pipelines in project `magman`:
-  - `tm_security_demo_remediation_scan` — security scan of the branch.
-  - `tm_security_demo_remediation_tests` — full build and test suite; fails if no tests exist.
-  - `tm_security_demo_remediation_regression` — runs only `Remediation*Test` (`mvn -Dtest='Remediation*Test' test`); fails if none are found.
+  - `sectestappjv_remediation_tests` — full build and test suite; fails if no tests exist.
+  - `sectestappjv_remediation_regression` — runs only `Remediation*Test` (`mvn -Dtest='Remediation*Test' test`); fails if none are found.
 - Do not delete or weaken an existing test to make a fix pass; fix the code instead.
