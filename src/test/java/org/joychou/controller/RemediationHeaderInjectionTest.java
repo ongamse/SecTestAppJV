@@ -7,6 +7,8 @@ import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import javax.servlet.http.HttpServletResponse;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -44,8 +46,10 @@ public class RemediationHeaderInjectionTest {
         MockHttpServletResponse response = new MockHttpServletResponse();
         request.setParameter("url", "http://www.baidu.com\r\nSet-Cookie: pwn=1");
         URLRedirect.setHeader(request, response);
-        assertNoControlChars(response.getHeader("Location"));
-        assertEquals(null, response.getHeader("Set-Cookie"));
+        // The injected URL is rejected outright: 403, no Location, no injected header.
+        assertEquals(HttpServletResponse.SC_FORBIDDEN, response.getStatus());
+        assertNull(response.getHeader("Location"));
+        assertNull(response.getHeader("Set-Cookie"));
 
         request.setParameter("url", "http://www.baidu.com");
         response = new MockHttpServletResponse();
@@ -95,6 +99,6 @@ public class RemediationHeaderInjectionTest {
 
     @Test
     public void downloadFileNameCannotInjectHeaders() {
-        assertEquals("a_b.png", SSRF.sanitizeFileName("a\r\nb.png"));
+        assertEquals("a__b.png", SSRF.sanitizeFileName("a\r\nb.png"));
     }
 }
