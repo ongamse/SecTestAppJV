@@ -1,10 +1,13 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
 import java.util.ArrayList;
+import java.util.regex.Pattern;
 
 import org.apache.commons.lang.StringUtils;
 import org.apache.commons.net.util.SubnetUtils;
@@ -18,6 +21,7 @@ public class SSRFChecker {
 
     private static final Logger logger = LoggerFactory.getLogger(SSRFChecker.class);
     private static String decimalIp;
+    private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(\\.\\d{1,3}){3}$");
 
     public static boolean checkURLFckSSRF(String url) {
         if (null == url) {
@@ -71,10 +75,12 @@ public class SSRFChecker {
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
 
+                // The URL passed isInternalIpByUrl above: it is http(s) and every resolved address is public.
                 connection = (HttpURLConnection) new URL(finalUrl).openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false); // 设置为false，手动处理跳转，可以拿到每个跳转的URL
                 connection.setConnectTimeout(connectTime);
+                connection.setReadTimeout(connectTime);
                 //connection.setRequestMethod("GET");
                 connection.connect(); // send dns request
                 int responseCode = connection.getResponseCode(); // 发起网络请求
@@ -82,7 +88,9 @@ public class SSRFChecker {
                     String redirectedUrl = connection.getHeaderField("Location");
                     if (null == redirectedUrl)
                         break;
-                    finalUrl = redirectedUrl;
+                    // The Location header may be relative: resolve it against the current URL so the
+                    // next hop is validated as an absolute URL instead of failing open.
+                    finalUrl = new URL(new URL(finalUrl), redirectedUrl).toString();
                     i += 1;  // 重定向次数加1
                     logger.info("redirected url: " + finalUrl);
                     if (i == checkTimes) {
@@ -93,7 +101,10 @@ public class SSRFChecker {
             } while (connection.getResponseCode() != HttpURLConnection.HTTP_OK);
             connection.disconnect();
         } catch (Exception e) {
-            return true;  // 如果异常了，认为是安全的，防止是超时导致的异常而验证不成功。
+            // Fail closed: a URL that cannot be validated hop by hop (malformed redirect, timeout, ...)
+            // must not be reported as safe, otherwise the caller would request it unchecked.
+            logger.error("[-] SSRF check failed. Unable to validate url: " + e.toString());
+            return false;
         }
         return true; // 默认返回true
     }
@@ -116,7 +127,24 @@ public class SSRFChecker {
             return true; // 如果域名转换为IP异常，则认为是非法URL
         }
 
-        return isInternalIp(ip);
+        if (isInternalIp(ip)) {
+            return true;
+        }
+
+        // A host can resolve to several addresses (A/AAAA records). Every one of them must be public,
+        // otherwise the connection may later pick the internal one.
+        try {
+            String resolveHost = isOctalIP(host) ? decimalIp : host;
+            for (InetAddress address : InetAddress.getAllByName(resolveHost)) {
+                if (isInternalIp(address.getHostAddress())) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            logger.error("isInternalIpByUrl exception " + e.getMessage());
+            return true;
+        }
+        return false;
     }
 
 
@@ -130,6 +158,29 @@ public class SSRFChecker {
         if (StringUtils.isEmpty(strIP)) {
             logger.error("[-] SSRF check failed. IP is empty. " + strIP);
             return true;
+        }
+
+        // Built-in checks that do not depend on the configured block list: loopback, wildcard,
+        // link-local (incl. cloud metadata 169.254.169.254), private and multicast ranges (IPv4 and IPv6).
+        InetAddress parsed;
+        try {
+            if (strIP.indexOf(':') < 0 && !IPV4_LITERAL.matcher(strIP).matches()) {
+                logger.error("[-] SSRF check failed. Not an IP literal: " + strIP);
+                return true;  // never resolve names here, fail closed
+            }
+            parsed = InetAddress.getByName(strIP);
+        } catch (Exception e) {
+            logger.error("[-] SSRF check failed. Illegal IP: " + strIP);
+            return true;
+        }
+        if (parsed.isAnyLocalAddress() || parsed.isLoopbackAddress() || parsed.isLinkLocalAddress()
+                || parsed.isSiteLocalAddress() || parsed.isMulticastAddress()
+                || (parsed instanceof Inet6Address && (parsed.getAddress()[0] & 0xfe) == 0xfc)) {
+            logger.error("[-] SSRF check failed. Internal IP: " + strIP);
+            return true;
+        }
+        if (!(parsed instanceof Inet4Address)) {
+            return false;  // the configured subnets are IPv4 only
         }
 
         ArrayList<String> blackSubnets = WebConfig.getSsrfBlockIps();
@@ -290,11 +341,17 @@ public class SSRFChecker {
     private static String url2host(String url) {
         try {
             // use URI instead of URL
-            URI u = new URI(url);
-            if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
+            if (url == null || !SecurityUtil.isHttp(url)) {
+                return "";
             }
-            return "";
+            URI u = new URI(url);
+            String scheme = u.getScheme();
+            String host = u.getHost();
+            if (scheme == null || host == null
+                    || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+                return "";
+            }
+            return host;
         } catch (Exception e) {
             return "";
         }

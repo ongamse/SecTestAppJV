@@ -122,14 +122,17 @@ public class SSRF {
         InputStream inputStream = null;
         OutputStream outputStream = null;
         try {
-            String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
+            String downLoadImgFileName = sanitizeFileName(
+                    WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url));
+
+            // Validate the destination (http/https, no internal/link-local/metadata address) on every redirect hop.
+            HttpURLConnection conn = HttpUtils.openChecked(url);
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
-            URL u = new URL(url);
             int length;
             byte[] bytes = new byte[1024];
-            inputStream = u.openStream(); // send request
+            inputStream = conn.getInputStream(); // send request
             outputStream = response.getOutputStream();
             while ((length = inputStream.read(bytes)) > 0) {
                 outputStream.write(bytes, 0, length);
@@ -145,6 +148,14 @@ public class SSRF {
                 outputStream.close();
             }
         }
+    }
+
+
+    /**
+     * Keep only characters that are safe in a Content-Disposition file name (prevents header injection).
+     */
+    static String sanitizeFileName(String name) {
+        return name.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
 
