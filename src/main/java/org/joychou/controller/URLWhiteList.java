@@ -8,7 +8,8 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URL;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -87,7 +88,7 @@ public class URLWhiteList {
 
 
     /**
-     * The bypass of using {@link java.net.URL} to getHost.
+     * The bypass of using a lenient parser to getHost (now parsed with the strict {@link java.net.URI}).
      * <p>
      * <a href="http://localhost:8080/url/vuln/url_bypass?url=http://evil.com%5c@www.joychou.org/a.html">bypass 1</a>
      * <a href="http://localhost:8080/url/vuln/url_bypass?url=http://evil.com%5cwww.joychou.org/a.html">bypass 2</a>
@@ -104,8 +105,17 @@ public class URLWhiteList {
             return;
         }
 
-        URL u = new URL(url);
-        String host = u.getHost();
+        // java.net.URI is strict (rejects backslashes etc.), so the host cannot be confused with
+        // the one the redirect target is later interpreted with.
+        String host;
+        try {
+            host = new URI(url).getHost();
+        } catch (URISyntaxException e) {
+            return;
+        }
+        if (host == null) {
+            return;
+        }
         logger.info("host:  " + host);
 
         // endsWith .

@@ -152,6 +152,59 @@ public class SecurityUtil {
     }
 
     /**
+     * Validate a url before making an outbound request: http/https only and every resolved
+     * address must be public. Callers must also disable redirects.
+     *
+     * @param url The url that needs to check.
+     * @return Safe url returns true. Dangerous url returns false.
+     */
+    public static boolean isSafeOutboundUrl(String url) {
+        return SSRFChecker.isSafeOutboundUrl(url);
+    }
+
+    /**
+     * Validate a user supplied JDBC url before {@link java.sql.DriverManager#getConnection(String)}.
+     * The url must be <code>jdbc:&lt;subprotocol&gt;://host[:port][,host[:port]...]/dbname</code> with
+     * a plain database name (no <code>?</code> / <code>;</code> driver properties, which can load
+     * arbitrary classes or files) and every host must resolve to public addresses only.
+     *
+     * @param jdbcUrl     the jdbc url
+     * @param subprotocol expected subprotocol, e.g. postgresql or db2
+     * @return true if the url may be connected to
+     */
+    public static boolean isSafeJdbcUrl(String jdbcUrl, String subprotocol) {
+        String prefix = "jdbc:" + subprotocol + "://";
+        if (jdbcUrl == null || !jdbcUrl.startsWith(prefix)) {
+            return false;
+        }
+        String rest = jdbcUrl.substring(prefix.length());
+        int slash = rest.indexOf('/');
+        if (slash <= 0) {
+            return false;
+        }
+        String authority = rest.substring(0, slash);
+        String database = rest.substring(slash + 1);
+        if (!database.matches("[A-Za-z0-9_.-]*")) {
+            return false;
+        }
+        try {
+            for (String hostPort : authority.split(",", -1)) {
+                URI uri = new URI("http://" + hostPort);
+                if (uri.getHost() == null || uri.getUserInfo() != null || uri.getPath() != null && !uri.getPath().isEmpty()
+                        || !hostPort.equals(uri.getAuthority())) {
+                    return false;
+                }
+                if (!SSRFChecker.isPublicHost(uri.getHost())) {
+                    return false;
+                }
+            }
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * Check ssrf by hook socket. Start socket hook.
      *
      * @author liergou @ 2020-04-04 02:15

@@ -118,6 +118,10 @@ public class SSRF {
      */
     @GetMapping("/openStream")
     public void openStream(@RequestParam String url, HttpServletResponse response) throws IOException {
+        if (!SecurityUtil.isSafeOutboundUrl(url)) {
+            response.sendError(HttpServletResponse.SC_BAD_REQUEST, "[-] SSRF check failed");
+            return;
+        }
         InputStream inputStream = null;
         OutputStream outputStream = null;
         try {
@@ -125,10 +129,13 @@ public class SSRF {
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
-            URL u = new URL(url);
+            URLConnection connection = new URL(url).openConnection();
+            if (connection instanceof HttpURLConnection) {
+                ((HttpURLConnection) connection).setInstanceFollowRedirects(false);
+            }
             int length;
             byte[] bytes = new byte[1024];
-            inputStream = u.openStream(); // send request
+            inputStream = connection.getInputStream(); // send request
             outputStream = response.getOutputStream();
             while ((length = inputStream.read(bytes)) > 0) {
                 outputStream.write(bytes, 0, length);

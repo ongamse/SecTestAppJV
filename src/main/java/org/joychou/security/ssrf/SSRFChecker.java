@@ -1,6 +1,7 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
@@ -49,6 +50,97 @@ public class SSRFChecker {
     }
 
     /**
+     * Validate a URL before the server makes an outbound request to it.
+     * <ul>
+     *   <li>scheme must be http or https (no file, jar, ftp, netdoc ...)</li>
+     *   <li>host must be present and parsed identically by {@link URI} and {@link URL}</li>
+     *   <li>every address the host resolves to must be public: not in the configured block subnets,
+     *       and not loopback, link-local (cloud metadata 169.254.169.254), site-local, unique-local,
+     *       any-local, multicast or carrier-grade NAT</li>
+     * </ul>
+     * Fails closed: any parse or resolution error returns false. Callers must also disable
+     * redirects (or re-validate every hop) when making the request.
+     *
+     * @param url url about to be requested
+     * @return true if the url may be requested, false otherwise
+     */
+    public static boolean isSafeOutboundUrl(String url) {
+        if (null == url) {
+            return false;
+        }
+        try {
+            URI uri = new URI(url);
+            String scheme = uri.getScheme();
+            if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+                return false;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) {
+                return false;
+            }
+            // reject parser differentials between java.net.URI and java.net.URL
+            if (!host.equalsIgnoreCase(new URL(url).getHost())) {
+                return false;
+            }
+            // existing control: configured block subnets (also handles octal ip notation)
+            if (isInternalIpByUrl(scheme.toLowerCase() + url.substring(scheme.length()))) {
+                return false;
+            }
+            return isPublicHost(host);
+        } catch (Exception e) {
+            logger.error("[-] SSRF check failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+
+    /**
+     * Resolve a host name / ip literal and check that every address it resolves to is public.
+     * Fails closed on resolution errors.
+     *
+     * @param host host name or ip literal (no port)
+     * @return true only if all resolved addresses are public
+     */
+    public static boolean isPublicHost(String host) {
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        try {
+            String h = isOctalIP(host) ? decimalIp : host;
+            for (InetAddress address : InetAddress.getAllByName(h)) {
+                if (isBlockedAddress(address)) {
+                    logger.error("[-] SSRF check failed. Blocked address: " + address.getHostAddress());
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            logger.error("[-] SSRF check failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+
+    private static boolean isBlockedAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] b = address.getAddress();
+        if (address instanceof Inet6Address) {
+            return (b[0] & 0xfe) == 0xfc; // fc00::/7 unique local
+        }
+        if ((b[0] & 0xff) == 0) {
+            return true; // 0.0.0.0/8
+        }
+        if ((b[0] & 0xff) == 100 && (b[1] & 0xc0) == 64) {
+            return true; // 100.64.0.0/10 carrier-grade NAT
+        }
+        return isInternalIp(address.getHostAddress());
+    }
+
+
+    /**
      * 解析url的ip，判断ip是否是内网ip，所以TTL设置为0的情况不适用。
      * url只允许https或者http，并且设置默认连接超时时间。
      * 该修复方案会主动请求重定向后的链接。
@@ -66,7 +158,7 @@ public class SSRFChecker {
         try {
             do {
                 // 判断当前请求的URL是否是内网ip
-                if (isInternalIpByUrl(finalUrl)) {
+                if (!isSafeOutboundUrl(finalUrl)) {
                     logger.error("[-] SSRF check failed. Dangerous url: " + finalUrl);
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
