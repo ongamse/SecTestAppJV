@@ -1,6 +1,8 @@
 package org.joychou.controller;
 
+import org.joychou.config.SafeDomainParser;
 import org.joychou.util.WebUtils;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -11,6 +13,11 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public class RemediationHeaderInjectionTest {
+
+    @BeforeClass
+    public static void loadSafeDomains() {
+        new SafeDomainParser();
+    }
 
     private static void assertNoLineBreaks(String value) {
         assertFalse(value, value.contains("\r") || value.contains("\n"));
@@ -75,7 +82,7 @@ public class RemediationHeaderInjectionTest {
     @Test
     public void sendRedirectLocationDoesNotSplit() throws Exception {
         MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setParameter("url", "http://www.joychou.org/\r\nSet-Cookie: x=1");
+        request.setParameter("url", "http://www.joychou.org/a\r\nSet-Cookie:x=1");
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         URLRedirect.sendRedirect(request, response);

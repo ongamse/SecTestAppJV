@@ -1,5 +1,7 @@
 package org.joychou.controller;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -30,8 +32,12 @@ public class URLRedirect {
      * http://localhost:8080/urlRedirect/redirect?url=http://www.baidu.com
      */
     @GetMapping("/redirect")
-    public String redirect(@RequestParam("url") String url) {
-        return "redirect:" + url;
+    public ResponseEntity<String> redirect(@RequestParam("url") String url) {
+        if (SecurityUtil.checkURL(url) == null) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("url forbidden");
+        }
+        return ResponseEntity.status(HttpStatus.FOUND)
+                .header("Location", WebUtils.sanitizeHeaderValue(url)).body(null);
     }
 
 
@@ -42,8 +48,12 @@ public class URLRedirect {
     @ResponseBody
     public static void setHeader(HttpServletRequest request, HttpServletResponse response) {
         String url = request.getParameter("url");
+        if (SecurityUtil.checkURL(url) == null) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         response.setStatus(HttpServletResponse.SC_MOVED_PERMANENTLY); // 301 redirect
-        response.setHeader("Location", url);
+        response.setHeader("Location", WebUtils.sanitizeHeaderValue(url));
     }
 
 
@@ -54,6 +64,10 @@ public class URLRedirect {
     @ResponseBody
     public static void sendRedirect(HttpServletRequest request, HttpServletResponse response) throws IOException {
         String url = WebUtils.sanitizeHeaderValue(request.getParameter("url"));
+        if (SecurityUtil.checkURL(url) == null) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         response.sendRedirect(url); // 302 redirect
     }
 
@@ -66,12 +80,37 @@ public class URLRedirect {
     @ResponseBody
     public static void forward(HttpServletRequest request, HttpServletResponse response) {
         String url = request.getParameter("url");
+        if (!isSafeForwardPath(url)) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
         RequestDispatcher rd = request.getRequestDispatcher(url);
         try {
             rd.forward(request, response);
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+
+    /**
+     * Only a local absolute path (e.g. /urlRedirect/test) may be forwarded to.
+     * Scheme-relative / absolute urls, backslashes, control characters, path traversal
+     * and WEB-INF / META-INF resources are rejected.
+     */
+    private static boolean isSafeForwardPath(String url) {
+        if (url == null || !url.startsWith("/") || url.startsWith("//")) {
+            return false;
+        }
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '\\' || c < 0x20 || c == 0x7f) {
+                return false;
+            }
+        }
+        String lower = url.toLowerCase();
+        return !lower.contains("..") && !lower.contains("web-inf") && !lower.contains("meta-inf")
+                && !lower.contains("%");
     }
 
 
