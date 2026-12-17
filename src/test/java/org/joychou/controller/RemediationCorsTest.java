@@ -65,7 +65,10 @@ public class RemediationCorsTest {
     @Test
     public void checkOriginAllowsTrustedOrigin() {
         MockHttpServletResponse response = new MockHttpServletResponse();
-        new Cors().seccode(requestWithOrigin(SAFE), response);
+        // seccode reads the logged-in user via LoginUtils, so the request needs a principal.
+        MockHttpServletRequest request = requestWithOrigin(SAFE);
+        request.setUserPrincipal(() -> "testuser");
+        new Cors().seccode(request, response);
         assertEquals(SAFE, response.getHeader("Access-Control-Allow-Origin"));
         assertEquals("true", response.getHeader("Access-Control-Allow-Credentials"));
     }
