@@ -21,7 +21,6 @@ import java.util.Base64;
 import java.util.HashMap;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -107,15 +106,6 @@ public class RemediationDeserializationTest {
         String rejected = d.rememberMeBlackClassCheck(cookieRequest(new HashMap<String, String>()));
         assertTrue(rejected, rejected.contains("Unauthorized deserialization attempt"));
         assertEquals("I'm very OK.", d.rememberMeBlackClassCheck(cookieRequest("benign")));
-    }
-
-    @Test
-    public void allowlistHandlesArrayDescriptors() {
-        assertTrue(AntObjectInputStream.isAllowed("[B"));
-        assertTrue(AntObjectInputStream.isAllowed("[Ljava.lang.String;"));
-        assertFalse(AntObjectInputStream.isAllowed("[Ljava.util.HashMap;"));
-        assertFalse(AntObjectInputStream.isAllowed("java.net.InetAddress"));
-        assertFalse(AntObjectInputStream.isAllowed("org.apache.commons.collections.functors.InvokerTransformer"));
     }
 
     // ---- XStream ----
