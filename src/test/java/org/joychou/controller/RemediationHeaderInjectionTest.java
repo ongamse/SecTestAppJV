@@ -51,10 +51,10 @@ public class RemediationHeaderInjectionTest {
         assertNull(response.getHeader("Location"));
         assertNull(response.getHeader("Set-Cookie"));
 
-        request.setParameter("url", "http://www.baidu.com");
+        request.setParameter("url", "http://www.joychou.org/x");
         response = new MockHttpServletResponse();
         URLRedirect.setHeader(request, response);
-        assertEquals("http://www.baidu.com", response.getHeader("Location"));
+        assertEquals("http://www.joychou.org/x", response.getHeader("Location"));
     }
 
     @Test
