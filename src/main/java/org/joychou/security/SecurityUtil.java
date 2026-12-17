@@ -24,6 +24,24 @@ public class SecurityUtil {
     private static final Set<String> ALLOWED_COMMANDS =
             new HashSet<>(Arrays.asList("whoami", "ls", "pwd", "id", "uname"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
+    // CR, LF and the other control characters (tab excepted), plus the Unicode line separators.
+    private static final Pattern HEADER_UNSAFE_PATTERN =
+            Pattern.compile("[\\x00-\\x08\\x0A-\\x1F\\x7F\\u0085\\u2028\\u2029]");
+
+
+    /**
+     * Remove CR/LF and other control characters from a value before it is written to an HTTP
+     * response header, so attacker-controlled data cannot split the response (CWE-113).
+     *
+     * @param value the raw header value, may be null
+     * @return the value without control characters; null stays null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return HEADER_UNSAFE_PATTERN.matcher(value).replaceAll("");
+    }
 
 
     /**
