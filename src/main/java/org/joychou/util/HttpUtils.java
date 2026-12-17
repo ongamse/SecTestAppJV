@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
@@ -178,12 +179,30 @@ public class HttpUtils {
      */
     public static void imageIO(String url) {
         try {
-            URL u = new URL(url);
+            URL u = requireHttpUrl(url);
             ImageIO.read(u); // send request
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
 
+    }
+
+
+    /**
+     * Parse a url and only accept the http and https schemes, so that a user supplied
+     * url can never resolve to a local file (file:, jar:, netdoc: ...).
+     *
+     * @param url user supplied url
+     * @return parsed url whose protocol is http or https
+     * @throws IOException if the url is malformed or the scheme is not http/https
+     */
+    public static URL requireHttpUrl(String url) throws IOException {
+        URL u = new URL(url);
+        String protocol = u.getProtocol();
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+            throw new MalformedURLException("Only http and https urls are allowed");
+        }
+        return u;
     }
 
 
