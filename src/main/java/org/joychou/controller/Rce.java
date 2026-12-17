@@ -1,7 +1,23 @@
 package org.joychou.controller;
 
 import groovy.lang.GroovyShell;
+import jdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import lombok.extern.slf4j.Slf4j;
+import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.BooleanExpression;
+import org.codehaus.groovy.ast.expr.ConstantExpression;
+import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.TernaryExpression;
+import org.codehaus.groovy.ast.expr.UnaryMinusExpression;
+import org.codehaus.groovy.ast.expr.UnaryPlusExpression;
+import org.codehaus.groovy.ast.stmt.BlockStatement;
+import org.codehaus.groovy.ast.stmt.ExpressionStatement;
+import org.codehaus.groovy.ast.stmt.ReturnStatement;
+import org.codehaus.groovy.ast.stmt.Statement;
+import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.customizers.SecureASTCustomizer;
+import org.codehaus.groovy.syntax.Types;
+import org.joychou.security.SecurityUtil;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -16,6 +32,9 @@ import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.sql.DriverManager;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.regex.Pattern;
 
 
 /**
@@ -28,13 +47,20 @@ import java.sql.DriverManager;
 @RequestMapping("/rce")
 public class Rce {
 
+    private static final Pattern SAFE_JS_URL = Pattern.compile("^https?://[A-Za-z0-9._~:/?#@!$&'()*+,;=%-]+$");
+
     @GetMapping("/runtime/exec")
     public String CommandExec(String cmd) {
-        Runtime run = Runtime.getRuntime();
         StringBuilder sb = new StringBuilder();
 
+        // No shell: allowlisted executable + validated argv only.
+        String[] argv = SecurityUtil.cmdArgv(cmd);
+        if (null == argv) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            Process p = run.exec(cmd);
+            Process p = new ProcessBuilder(argv).start();
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
             BufferedReader inBr = new BufferedReader(new InputStreamReader(in));
             String tmpStr;
@@ -65,8 +91,13 @@ public class Rce {
 
         StringBuilder sb = new StringBuilder();
 
+        // No shell: allowlisted executable + validated argv only.
+        String[] arrCmd = SecurityUtil.cmdArgv(cmd);
+        if (null == arrCmd) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            String[] arrCmd = {"/bin/sh", "-c", cmd};
             ProcessBuilder processBuilder = new ProcessBuilder(arrCmd);
             Process p = processBuilder.start();
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
@@ -95,9 +126,15 @@ public class Rce {
     @GetMapping("/jscmd")
     public void jsEngine(String jsurl) throws Exception{
         // js nashorn javascript ecmascript
-        ScriptEngine engine = new ScriptEngineManager().getEngineByName("js");
+        // Only load scripts from allowlisted domains; reject anything that could break out of the JS string.
+        String safeUrl = SecurityUtil.checkURL(jsurl);
+        if (null == safeUrl || !SAFE_JS_URL.matcher(safeUrl).matches()) {
+            throw new IllegalArgumentException("Illegal jsurl");
+        }
+        // Deny the script access to every Java class (no java.lang.Runtime etc).
+        ScriptEngine engine = new NashornScriptEngineFactory().getScriptEngine(className -> false);
         Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
-        String cmd = String.format("load(\"%s\")", jsurl);
+        String cmd = String.format("load(\"%s\")", safeUrl);
         engine.eval(cmd, bindings);
     }
 
@@ -126,7 +163,29 @@ public class Rce {
      */
     @GetMapping("groovy")
     public void groovyshell(String content) {
-        GroovyShell groovyShell = new GroovyShell();
+        // Restrict scripts to plain arithmetic: no method calls, imports, closures or property access.
+        SecureASTCustomizer secure = new SecureASTCustomizer();
+        secure.setClosuresAllowed(false);
+        secure.setMethodDefinitionAllowed(false);
+        secure.setPackageAllowed(false);
+        secure.setIndirectImportCheckEnabled(true);
+        secure.setAllowedImports(Collections.<String>emptyList());
+        secure.setAllowedStarImports(Collections.<String>emptyList());
+        secure.setAllowedStaticImports(Collections.<String>emptyList());
+        secure.setAllowedStaticStarImports(Collections.<String>emptyList());
+        secure.setAllowedStatements(Arrays.<Class<? extends Statement>>asList(
+                BlockStatement.class, ExpressionStatement.class, ReturnStatement.class));
+        secure.setAllowedExpressions(Arrays.<Class<? extends Expression>>asList(
+                ConstantExpression.class, BinaryExpression.class, UnaryMinusExpression.class,
+                UnaryPlusExpression.class, BooleanExpression.class, TernaryExpression.class));
+        secure.setAllowedTokens(Arrays.asList(
+                Types.PLUS, Types.MINUS, Types.MULTIPLY, Types.DIVIDE, Types.MOD,
+                Types.COMPARE_EQUAL, Types.COMPARE_NOT_EQUAL, Types.COMPARE_LESS_THAN,
+                Types.COMPARE_LESS_THAN_EQUAL, Types.COMPARE_GREATER_THAN,
+                Types.COMPARE_GREATER_THAN_EQUAL));
+        CompilerConfiguration config = new CompilerConfiguration();
+        config.addCompilationCustomizers(secure);
+        GroovyShell groovyShell = new GroovyShell(config);
         groovyShell.evaluate(content);
     }
 
