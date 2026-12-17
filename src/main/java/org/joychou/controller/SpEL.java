@@ -13,6 +13,7 @@ import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.util.HtmlUtils;
 
 import java.util.ArrayList;
 
@@ -35,7 +36,7 @@ public class SpEL {
     public String rce(String expression) {
         ExpressionParser parser = new SpelExpressionParser();
         // Restricted context (Spring 4.3.6 has no SimpleEvaluationContext): no types, methods or constructors.
-        return String.valueOf(parser.parseExpression(expression).getValue(restrictedContext()));
+        return HtmlUtils.htmlEscape(String.valueOf(parser.parseExpression(expression).getValue(restrictedContext())));
     }
 
     static StandardEvaluationContext restrictedContext() {
