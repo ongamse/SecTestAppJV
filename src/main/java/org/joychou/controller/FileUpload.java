@@ -59,7 +59,7 @@ public class FileUpload {
         try {
             // Get the file and save it somewhere
             byte[] bytes = file.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + file.getOriginalFilename());
+            Path path = resolveInUploadFolder(UPLOADED_FOLDER + file.getOriginalFilename());
             Files.write(path, bytes);
 
             redirectAttributes.addFlashAttribute("message",
@@ -141,7 +141,7 @@ public class FileUpload {
         try {
             // Get the file and save it somewhere
             byte[] bytes = multifile.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + multifile.getOriginalFilename());
+            Path path = resolveInUploadFolder(UPLOADED_FOLDER + multifile.getOriginalFilename());
             Files.write(path, bytes);
         } catch (IOException e) {
             logger.error(e.toString());
@@ -154,8 +154,38 @@ public class FileUpload {
         return String.format("You successfully uploaded '%s'", filePath);
     }
 
+    /**
+     * Canonicalize the path and make sure it stays inside UPLOADED_FOLDER.
+     *
+     * @param filePath path built from the upload folder and an untrusted file name
+     * @return normalized absolute path inside UPLOADED_FOLDER
+     * @throws IOException if the path escapes UPLOADED_FOLDER or is invalid
+     */
+    private static Path resolveInUploadFolder(String filePath) throws IOException {
+        if (filePath == null) {
+            throw new IOException("Illegal file path");
+        }
+        try {
+            Path base = Paths.get(UPLOADED_FOLDER).toAbsolutePath().normalize();
+            Path target = base.resolve(filePath).normalize();
+            if (!target.startsWith(base) || target.equals(base)) {
+                throw new IOException("Illegal file path");
+            }
+            return target;
+        } catch (java.nio.file.InvalidPathException e) {
+            throw new IOException("Illegal file path", e);
+        }
+    }
+
     private void deleteFile(String filePath) {
-        File delFile = new File(filePath);
+        Path safePath;
+        try {
+            safePath = resolveInUploadFolder(filePath);
+        } catch (IOException e) {
+            logger.error("[-] Illegal file path, refuse to delete");
+            return;
+        }
+        File delFile = safePath.toFile();
         if(delFile.isFile() && delFile.exists()) {
             if (delFile.delete()) {
                 logger.info("[+] " + filePath + " delete successfully!");
