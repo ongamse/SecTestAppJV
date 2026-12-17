@@ -26,7 +26,7 @@ public class Jdbc {
      * @param subProtocol expected jdbc sub-protocol, such as postgresql or db2
      * @return true if the jdbc url is allowed
      */
-    static boolean isAllowedJdbcUrl(String jdbcUrl, String subProtocol) {
+    public static boolean isAllowedJdbcUrl(String jdbcUrl, String subProtocol) {
         String prefix = "jdbc:" + subProtocol + "://";
         if (jdbcUrl == null || !jdbcUrl.regionMatches(true, 0, prefix, 0, prefix.length())) {
             return false;

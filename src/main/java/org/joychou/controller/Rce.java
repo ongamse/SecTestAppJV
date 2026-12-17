@@ -1,7 +1,6 @@
 package org.joychou.controller;
 
 import groovy.lang.GroovyShell;
-import jdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.BooleanExpression;
@@ -28,11 +27,11 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
-import javax.script.ScriptEngineManager;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.sql.DriverManager;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.regex.Pattern;
@@ -133,10 +132,40 @@ public class Rce {
             throw new IllegalArgumentException("Illegal jsurl");
         }
         // Deny the script access to every Java class (no java.lang.Runtime etc).
-        ScriptEngine engine = new NashornScriptEngineFactory().getScriptEngine(className -> false);
+        ScriptEngine engine = newSandboxedNashornEngine();
         Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
         String cmd = String.format("load(\"%s\")", safeUrl);
         engine.eval(cmd, bindings);
+    }
+
+    /**
+     * Creates a Nashorn engine whose ClassFilter denies every Java class. Nashorn is looked up
+     * reflectively so this class still compiles on JDKs without jdk.nashorn.* (removed in JDK 15).
+     * Fails closed: if the sandboxed engine cannot be created, no script is evaluated.
+     */
+    private static ScriptEngine newSandboxedNashornEngine() {
+        try {
+            Class<?> factoryClass = Class.forName("jdk.nashorn.api.scripting.NashornScriptEngineFactory");
+            Class<?> filterClass = Class.forName("jdk.nashorn.api.scripting.ClassFilter");
+            Object denyAll = Proxy.newProxyInstance(filterClass.getClassLoader(), new Class<?>[]{filterClass},
+                    (proxy, method, args) -> {
+                        switch (method.getName()) {
+                            case "exposeToScripts":
+                                return Boolean.FALSE;
+                            case "hashCode":
+                                return System.identityHashCode(proxy);
+                            case "equals":
+                                return proxy == args[0];
+                            default:
+                                return "DenyAllClassFilter";
+                        }
+                    });
+            Object factory = factoryClass.getDeclaredConstructor().newInstance();
+            Method getScriptEngine = factoryClass.getMethod("getScriptEngine", filterClass);
+            return (ScriptEngine) getScriptEngine.invoke(factory, denyAll);
+        } catch (ReflectiveOperationException | LinkageError e) {
+            throw new IllegalStateException("Sandboxed script engine unavailable", e);
+        }
     }
 
 
