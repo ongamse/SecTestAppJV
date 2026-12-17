@@ -85,6 +85,18 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void safeRedirectUrlAllowsOnlySameSitePaths() {
+        assertEquals("/urlRedirect/test", SecurityUtil.safeRedirectUrl("/urlRedirect/test"));
+        assertNull(SecurityUtil.safeRedirectUrl(null));
+        assertNull(SecurityUtil.safeRedirectUrl(""));
+        assertNull(SecurityUtil.safeRedirectUrl("http://untrusted.example/path"));
+        assertNull(SecurityUtil.safeRedirectUrl("//untrusted.example/path"));
+        assertNull(SecurityUtil.safeRedirectUrl("/\\untrusted.example"));
+        assertNull(SecurityUtil.safeRedirectUrl("/a\r\nSet-Cookie: x=y"));
+        assertNull(SecurityUtil.safeRedirectUrl("javascript:alert(1)"));
+    }
+
+    @Test
     public void httpUtilsRejectsUntrustedOutboundUrls() throws Exception {
         String rejected = "[-] SSRF check failed";
         assertEquals(rejected, org.joychou.util.HttpUtils.okhttp("http://169.254.169.254/latest/meta-data/"));

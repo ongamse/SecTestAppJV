@@ -280,6 +280,32 @@ public class SecurityUtil {
     }
 
     /**
+     * Validate a redirect target. Only same-site relative paths (single leading slash) or
+     * absolute http(s) URLs accepted by {@link #checkURL(String)} are allowed.
+     *
+     * @param url requested redirect target, may be null
+     * @return the url when it is safe to redirect to, otherwise null
+     */
+    public static String safeRedirectUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        if (checkURL(url) != null) {
+            return url;
+        }
+        if (url.startsWith("/") && !url.startsWith("//") && url.indexOf('\\') < 0) {
+            for (int i = 0; i < url.length(); i++) {
+                char ch = url.charAt(i);
+                if (ch < 0x20 || ch == 0x7F) {
+                    return null;
+                }
+            }
+            return url;
+        }
+        return null;
+    }
+
+    /**
      * Sanitize a value before it is placed into an HTTP response header, to prevent
      * CRLF / header injection (response splitting). CR, LF and other control characters
      * (except horizontal tab) are removed.
