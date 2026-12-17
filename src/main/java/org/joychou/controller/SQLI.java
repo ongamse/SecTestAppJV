@@ -7,9 +7,12 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.security.Principal;
 import java.sql.*;
 import java.util.List;
 
@@ -44,12 +47,42 @@ public class SQLI {
 
 
     /**
+     * Object-level authorization: the caller may only access the row of the
+     * authenticated user. Users with the ADMIN role may access any row.
+     *
+     * @param username owner of the requested row; null means "no owner" (admin only)
+     */
+    static boolean isOwnerOrAdmin(HttpServletRequest request, String username) {
+        Principal principal = request.getUserPrincipal();
+        if (principal == null || principal.getName() == null) {
+            return false;
+        }
+        if (request.isUserInRole("ADMIN")) {
+            return true;
+        }
+        return username != null && principal.getName().equals(username);
+    }
+
+    static void requireOwnerOrAdmin(HttpServletRequest request, String username) {
+        if (!isOwnerOrAdmin(request, username)) {
+            throw new AccessDeniedException("Access denied");
+        }
+    }
+
+    static void requireAdmin(HttpServletRequest request) {
+        requireOwnerOrAdmin(request, null);
+    }
+
+
+    /**
      * <p>Sql injection jbdc vuln code.</p><br>
      *
      * <a href="http://localhost:8080/sqli/jdbc/vuln?username=joychou">http://localhost:8080/sqli/jdbc/vuln?username=joychou</a>
      */
     @RequestMapping("/jdbc/vuln")
-    public String jdbc_sqli_vul(@RequestParam("username") String username) {
+    public String jdbc_sqli_vul(@RequestParam("username") String username, HttpServletRequest request) {
+
+        requireOwnerOrAdmin(request, username);
 
         StringBuilder result = new StringBuilder();
 
@@ -92,7 +125,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
+
+        requireOwnerOrAdmin(request, username);
 
         StringBuilder result = new StringBuilder();
         try {
@@ -136,7 +171,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a">http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a</a>
      */
     @RequestMapping("/jdbc/ps/vuln")
-    public String jdbc_ps_vuln(@RequestParam("username") String username) {
+    public String jdbc_ps_vuln(@RequestParam("username") String username, HttpServletRequest request) {
+
+        requireOwnerOrAdmin(request, username);
 
         StringBuilder result = new StringBuilder();
         try {
@@ -189,7 +226,8 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
+    public List<User> mybatisVuln02(@RequestParam("username") String username, HttpServletRequest request) {
+        requireOwnerOrAdmin(request, username);
         return userMapper.findByUserNameVuln02(username);
     }
 
@@ -199,7 +237,9 @@ public class SQLI {
      * <p> select * from users order by id desc-- asc</p>
      */
     @GetMapping("/mybatis/orderby/vuln03")
-    public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
+    public List<User> mybatisVuln03(@RequestParam("sort") String sort, HttpServletRequest request) {
+        // lists every user: administrators only
+        requireAdmin(request);
         return userMapper.findByUserNameVuln03(sort);
     }
 
@@ -218,8 +258,10 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec02?id=1">http://localhost:8080/sqli/mybatis/sec02?id=1</a>
      */
     @GetMapping("/mybatis/sec02")
-    public User mybatisSec02(@RequestParam("id") Integer id) {
-        return userMapper.findById(id);
+    public User mybatisSec02(@RequestParam("id") Integer id, HttpServletRequest request) {
+        User found = userMapper.findById(id);
+        requireOwnerOrAdmin(request, found == null ? null : found.getUsername());
+        return found;
     }
 
 
@@ -228,8 +270,10 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec03">http://localhost:8080/sqli/mybatis/sec03</a>
      */
     @GetMapping("/mybatis/sec03")
-    public User mybatisSec03() {
-        return userMapper.OrderByUsername();
+    public User mybatisSec03(HttpServletRequest request) {
+        User found = userMapper.OrderByUsername();
+        requireOwnerOrAdmin(request, found == null ? null : found.getUsername());
+        return found;
     }
 
     /**
