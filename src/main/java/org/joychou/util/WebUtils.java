@@ -27,7 +27,18 @@ public class WebUtils {
     }
 
 
+    // Only a plain JS identifier path (e.g. foo, foo.bar, _cb$1) is accepted as a JSONP callback.
+    private static final java.util.regex.Pattern JSONP_CALLBACK =
+            java.util.regex.Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$");
+
+    public static boolean isValidJsonpCallback(String callback) {
+        return callback != null && callback.length() <= 128 && JSONP_CALLBACK.matcher(callback).matches();
+    }
+
     public static String json2Jsonp(String callback, String jsonStr) {
+        if (!isValidJsonpCallback(callback)) {
+            return "error";
+        }
         return HtmlUtils.htmlEscape(callback) + "(" + jsonStr + ")";
     }
 

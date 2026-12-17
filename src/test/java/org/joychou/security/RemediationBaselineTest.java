@@ -56,6 +56,19 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void reflectedXssPayloadIsHtmlEncoded() {
+        assertEquals("&lt;script&gt;alert(1)&lt;&#x2F;script&gt;",
+                org.joychou.controller.XSS.reflect("<script>alert(1)</script>"));
+    }
+
+    @Test
+    public void jsonpCallbackMustBeIdentifier() {
+        assertEquals("cb.fn({})", org.joychou.util.WebUtils.json2Jsonp("cb.fn", "{}"));
+        assertEquals("error", org.joychou.util.WebUtils.json2Jsonp("<script>alert(1)</script>", "{}"));
+        assertEquals("error", org.joychou.util.WebUtils.json2Jsonp(null, "{}"));
+    }
+
+    @Test
     public void untrustedUrlIsNotAccepted() {
         assertNull(SecurityUtil.checkURL("http://untrusted.example/path"));
     }
