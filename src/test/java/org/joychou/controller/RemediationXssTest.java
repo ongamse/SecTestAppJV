@@ -39,13 +39,15 @@ public class RemediationXssTest {
     }
 
     @Test
-    public void ipForgeEncodesForgedHeader() {
+    public void ipForgeIgnoresForgedHeader() {
         MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("10.0.0.5");
         req.addHeader("X-Real-IP", PAYLOAD);
-        assertEquals(ENCODED, IPForge.proxy(req));
+        assertEquals("10.0.0.5", IPForge.proxy(req));
         req = new MockHttpServletRequest();
+        req.setRemoteAddr("10.0.0.5");
         req.addHeader("X-Real-IP", "1.2.3.4");
-        assertEquals("1.2.3.4", IPForge.proxy(req));
+        assertEquals("10.0.0.5", IPForge.proxy(req));
     }
 
     @Test
