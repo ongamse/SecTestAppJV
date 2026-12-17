@@ -2,6 +2,20 @@ package org.joychou.controller;
 
 import groovy.lang.GroovyShell;
 import lombok.extern.slf4j.Slf4j;
+import org.codehaus.groovy.ast.expr.BinaryExpression;
+import org.codehaus.groovy.ast.expr.ConstantExpression;
+import org.codehaus.groovy.ast.expr.Expression;
+import org.codehaus.groovy.ast.expr.UnaryMinusExpression;
+import org.codehaus.groovy.ast.expr.UnaryPlusExpression;
+import org.codehaus.groovy.ast.stmt.BlockStatement;
+import org.codehaus.groovy.ast.stmt.ExpressionStatement;
+import org.codehaus.groovy.ast.stmt.ReturnStatement;
+import org.codehaus.groovy.ast.stmt.Statement;
+import org.codehaus.groovy.control.CompilationFailedException;
+import org.codehaus.groovy.control.CompilerConfiguration;
+import org.codehaus.groovy.control.customizers.SecureASTCustomizer;
+import org.codehaus.groovy.syntax.Types;
+import org.joychou.security.SecurityUtil;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,7 +29,8 @@ import javax.script.ScriptEngineManager;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
-import java.sql.DriverManager;
+import java.util.Arrays;
+import java.util.List;
 
 
 /**
@@ -30,11 +45,16 @@ public class Rce {
 
     @GetMapping("/runtime/exec")
     public String CommandExec(String cmd) {
-        Runtime run = Runtime.getRuntime();
         StringBuilder sb = new StringBuilder();
 
+        // No shell, allowlisted executable, strictly filtered arguments.
+        String[] argv = SecurityUtil.safeCommand(cmd);
+        if (argv == null) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            Process p = run.exec(cmd);
+            Process p = new ProcessBuilder(argv).start();
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
             BufferedReader inBr = new BufferedReader(new InputStreamReader(in));
             String tmpStr;
@@ -65,8 +85,13 @@ public class Rce {
 
         StringBuilder sb = new StringBuilder();
 
+        // No shell, allowlisted executable, strictly filtered arguments.
+        String[] arrCmd = SecurityUtil.safeCommand(cmd);
+        if (arrCmd == null) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            String[] arrCmd = {"/bin/sh", "-c", cmd};
             ProcessBuilder processBuilder = new ProcessBuilder(arrCmd);
             Process p = processBuilder.start();
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
@@ -93,12 +118,21 @@ public class Rce {
      * @param jsurl js url
      */
     @GetMapping("/jscmd")
-    public void jsEngine(String jsurl) throws Exception{
+    public String jsEngine(String jsurl) throws Exception{
+        // Only load scripts from allowlisted http(s) domains.
+        if (SecurityUtil.checkURL(jsurl) == null) {
+            return "Bad boy. I got u.";
+        }
         // js nashorn javascript ecmascript
         ScriptEngine engine = new ScriptEngineManager().getEngineByName("js");
+        if (engine == null) {
+            return "No script engine available";
+        }
         Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
-        String cmd = String.format("load(\"%s\")", jsurl);
-        engine.eval(cmd, bindings);
+        // Pass the url as data instead of concatenating it into script source.
+        bindings.put("jsurl", jsurl);
+        engine.eval("load(jsurl)", bindings);
+        return "ok";
     }
 
 
@@ -125,9 +159,52 @@ public class Rce {
      * @param content groovy shell
      */
     @GetMapping("groovy")
-    public void groovyshell(String content) {
-        GroovyShell groovyShell = new GroovyShell();
-        groovyShell.evaluate(content);
+    public String groovyshell(String content) {
+        try {
+            return String.valueOf(evalGroovyExpression(content));
+        } catch (IllegalArgumentException e) {
+            return "Bad boy. I got u.";
+        }
+    }
+
+    private static final List<Integer> GROOVY_ALLOWED_TOKENS = Arrays.asList(
+            Types.PLUS, Types.MINUS, Types.MULTIPLY, Types.DIVIDE, Types.MOD);
+
+    /**
+     * Evaluate a Groovy expression in a sandbox that only accepts constants and
+     * arithmetic operators. Method calls, property access, imports, closures, and
+     * class definitions are rejected at compile time.
+     *
+     * @param content groovy expression
+     * @return evaluation result
+     * @throws IllegalArgumentException if the script is null or uses anything outside the allowlist
+     */
+    static Object evalGroovyExpression(String content) {
+        if (content == null) {
+            throw new IllegalArgumentException("empty script");
+        }
+        SecureASTCustomizer secure = new SecureASTCustomizer();
+        secure.setMethodDefinitionAllowed(false);
+        secure.setClosuresAllowed(false);
+        secure.setPackageAllowed(false);
+        secure.setImportsWhitelist(Arrays.<String>asList());
+        secure.setStarImportsWhitelist(Arrays.<String>asList());
+        secure.setStaticImportsWhitelist(Arrays.<String>asList());
+        secure.setStaticStarImportsWhitelist(Arrays.<String>asList());
+        secure.setStatementsWhitelist(Arrays.<Class<? extends Statement>>asList(
+                BlockStatement.class, ExpressionStatement.class, ReturnStatement.class));
+        secure.setExpressionsWhitelist(Arrays.<Class<? extends Expression>>asList(
+                ConstantExpression.class, BinaryExpression.class,
+                UnaryMinusExpression.class, UnaryPlusExpression.class));
+        secure.setTokensWhitelist(GROOVY_ALLOWED_TOKENS);
+
+        CompilerConfiguration config = new CompilerConfiguration();
+        config.addCompilationCustomizers(secure);
+        try {
+            return new GroovyShell(config).evaluate(content);
+        } catch (CompilationFailedException | SecurityException e) {
+            throw new IllegalArgumentException("script not allowed", e);
+        }
     }
 
 
