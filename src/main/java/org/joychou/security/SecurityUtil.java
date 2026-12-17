@@ -119,6 +119,32 @@ public class SecurityUtil {
 
 
     /**
+     * Validate a CORS request origin against the safe-domain allowlist ({@link #checkURL(String)}).
+     * Only a bare origin (scheme://host[:port], no user info, path, query or fragment) is accepted,
+     * so the returned value is safe to echo in <code>Access-Control-Allow-Origin</code>.
+     *
+     * @param origin value of the request Origin header
+     * @return the origin if it is allowlisted; otherwise null
+     */
+    public static String safeCorsOrigin(String origin) {
+        if (origin == null || checkURL(origin) == null) {
+            return null;
+        }
+        try {
+            URI uri = new URI(origin);
+            if (uri.getHost() == null || uri.getUserInfo() != null || uri.getQuery() != null
+                    || uri.getFragment() != null
+                    || (uri.getRawPath() != null && !uri.getRawPath().isEmpty())) {
+                return null;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        return sanitizeHeaderValue(origin);
+    }
+
+
+    /**
      * Validate a user supplied redirect target. Only two forms are accepted:
      * <ul>
      *   <li>a same-site absolute path (<code>/foo/bar</code>, never <code>//host</code> or <code>/\host</code>);</li>
