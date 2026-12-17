@@ -12,6 +12,7 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.nio.client.CloseableHttpAsyncClient;
 import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
+import org.joychou.security.ssrf.SSRFChecker;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
@@ -23,7 +24,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URI;
+import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.util.concurrent.*;
@@ -38,9 +40,10 @@ public class HttpUtils {
     public static String commonHttpClient(String url) {
 
         HttpClient client = new HttpClient();
-        GetMethod method = new GetMethod(url);
+        GetMethod method = null;
 
         try {
+            method = new GetMethod(requirePublicHttpUrl(url).toExternalForm());
             client.executeMethod(method); // send request
             byte[] resBody = method.getResponseBody();
             return new String(resBody);
@@ -49,14 +52,16 @@ public class HttpUtils {
             return "Error: " + e.getMessage();
         } finally {
             // Release the connection.
-            method.releaseConnection();
+            if (method != null) {
+                method.releaseConnection();
+            }
         }
     }
 
 
     public static String request(String url) {
         try {
-            return Request.Get(url).execute().returnContent().toString();
+            return Request.Get(requirePublicHttpUrl(url).toURI()).execute().returnContent().toString();
         } catch (Exception e) {
             return e.getMessage();
         }
@@ -70,7 +75,7 @@ public class HttpUtils {
         try {
 
             CloseableHttpClient client = HttpClients.createDefault();
-            HttpGet httpGet = new HttpGet(url);
+            HttpGet httpGet = new HttpGet(requirePublicHttpUrl(url).toURI());
             // set redirect enable false
             // httpGet.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
             HttpResponse httpResponse = client.execute(httpGet); // send request
@@ -91,7 +96,7 @@ public class HttpUtils {
 
     public static String URLConnection(String url) {
         try {
-            URL u = new URL(url);
+            URL u = requirePublicHttpUrl(url);
             URLConnection urlConnection = u.openConnection();
             BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
             String inputLine;
@@ -115,7 +120,7 @@ public class HttpUtils {
      */
     public static String HttpURLConnection(String url) {
         try {
-            URL u = new URL(url);
+            URL u = requirePublicHttpUrl(url);
             URLConnection urlConnection = u.openConnection();
             HttpURLConnection conn = (HttpURLConnection) urlConnection;
 //             conn.setInstanceFollowRedirects(false);
@@ -144,7 +149,7 @@ public class HttpUtils {
      */
     public static String Jsoup(String url) {
         try {
-            Document doc = Jsoup.connect(url)
+            Document doc = Jsoup.connect(requirePublicHttpUrl(url).toExternalForm())
 //                    .followRedirects(false)
                     .timeout(3000)
                     .cookie("name", "joychou") // request cookies
@@ -164,7 +169,7 @@ public class HttpUtils {
     public static String okhttp(String url) throws IOException {
         OkHttpClient client = new OkHttpClient();
 //         client.setFollowRedirects(false);
-        com.squareup.okhttp.Request ok_http = new com.squareup.okhttp.Request.Builder().url(url).build();
+        com.squareup.okhttp.Request ok_http = new com.squareup.okhttp.Request.Builder().url(requirePublicHttpUrl(url)).build();
         return client.newCall(ok_http).execute().body().string();
     }
 
@@ -178,12 +183,48 @@ public class HttpUtils {
      */
     public static void imageIO(String url) {
         try {
-            URL u = new URL(url);
+            URL u = requirePublicHttpUrl(url);
             ImageIO.read(u); // send request
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
 
+    }
+
+
+    /**
+     * Parse a url and only accept the http and https schemes, so that a user supplied
+     * url can never resolve to a local file (file:, jar:, netdoc: ...).
+     *
+     * @param url user supplied url
+     * @return parsed url whose protocol is http or https
+     * @throws IOException if the url is malformed or the scheme is not http/https
+     */
+    public static URL requireHttpUrl(String url) throws IOException {
+        URL u = new URL(url);
+        String protocol = u.getProtocol();
+        if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+            throw new MalformedURLException("Only http and https urls are allowed");
+        }
+        return u;
+    }
+
+
+    /**
+     * Parse a url like {@link #requireHttpUrl(String)} and additionally reject urls whose host is an
+     * internal, loopback, link-local (cloud metadata) or otherwise reserved address, or cannot be
+     * resolved. Reuses {@link SSRFChecker}.
+     *
+     * @param url user supplied url
+     * @return parsed http/https url that points to a public address
+     * @throws IOException if the url is malformed, not http/https, or points to an internal address
+     */
+    public static URL requirePublicHttpUrl(String url) throws IOException {
+        URL u = requireHttpUrl(url);
+        if (SSRFChecker.isInternalOrReservedHost(u.getHost())) {
+            throw new MalformedURLException("Internal or unresolvable hosts are not allowed");
+        }
+        return u;
     }
 
 
@@ -195,8 +236,8 @@ public class HttpUtils {
      */
     public static void IOUtils(String url) {
         try {
-            IOUtils.toByteArray(URI.create(url));
-        } catch (IOException e) {
+            IOUtils.toByteArray(requirePublicHttpUrl(url).toURI());
+        } catch (IOException | URISyntaxException e) {
             logger.error(e.getMessage());
         }
     }
@@ -206,7 +247,7 @@ public class HttpUtils {
         CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
         try {
             httpclient.start();
-            final HttpGet request = new HttpGet(url);
+            final HttpGet request = new HttpGet(requirePublicHttpUrl(url).toURI());
             Future<HttpResponse> future = httpclient.execute(request, null);
             HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
             return EntityUtils.toString(response.getEntity());

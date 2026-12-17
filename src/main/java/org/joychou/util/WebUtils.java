@@ -5,7 +5,8 @@ import javax.servlet.http.HttpServletRequest;
 import java.io.*;
 
 import com.google.common.base.Preconditions;
-import org.springframework.web.util.HtmlUtils;
+
+import java.util.regex.Pattern;
 
 public class WebUtils {
 
@@ -27,8 +28,36 @@ public class WebUtils {
     }
 
 
+    // A JSONP callback must be a plain JavaScript function reference such as "cb" or "ns.cb_1".
+    private static final Pattern JSONP_CALLBACK = Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)*$");
+    private static final int JSONP_CALLBACK_MAX_LENGTH = 128;
+
+    public static boolean isValidJsonpCallback(String callback) {
+        return callback != null
+                && callback.length() <= JSONP_CALLBACK_MAX_LENGTH
+                && JSONP_CALLBACK.matcher(callback).matches();
+    }
+
+    /**
+     * @throws IllegalArgumentException if callback is not a plain JavaScript identifier path.
+     */
     public static String json2Jsonp(String callback, String jsonStr) {
-        return HtmlUtils.htmlEscape(callback) + "(" + jsonStr + ")";
+        if (!isValidJsonpCallback(callback)) {
+            throw new IllegalArgumentException("Invalid JSONP callback");
+        }
+        return callback + "(" + jsonStr + ")";
+    }
+
+
+    /**
+     * Remove CR, LF and NUL so untrusted data cannot split an HTTP header (CWE-113).
+     * Returns null for null input so callers keep the "no header value" behaviour.
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replaceAll("[\\r\\n\\x00]", "");
     }
 
 

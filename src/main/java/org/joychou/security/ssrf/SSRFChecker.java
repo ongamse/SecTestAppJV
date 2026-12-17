@@ -3,7 +3,6 @@ package org.joychou.security.ssrf;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URI;
-import java.net.URL;
 import java.util.ArrayList;
 
 import org.apache.commons.lang.StringUtils;
@@ -71,7 +70,12 @@ public class SSRFChecker {
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
 
-                connection = (HttpURLConnection) new URL(finalUrl).openConnection();
+                URI checkedUri = new URI(finalUrl);
+                String scheme = checkedUri.getScheme();
+                if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+                    return false;  // only http/https may be requested
+                }
+                connection = (HttpURLConnection) checkedUri.toURL().openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false); // 设置为false，手动处理跳转，可以拿到每个跳转的URL
                 connection.setConnectTimeout(connectTime);
@@ -117,6 +121,57 @@ public class SSRFChecker {
         }
 
         return isInternalIp(ip);
+    }
+
+
+    /**
+     * Check whether the url points to an internal or reserved address. In addition to the configured
+     * block subnets, loopback, wildcard, site-local and link-local (e.g. cloud metadata 169.254.169.254)
+     * addresses are rejected. Unparsable or unresolvable urls are treated as unsafe (fail closed).
+     *
+     * @param url http or https url
+     * @return true if the url must not be requested, false if it resolves to a public address
+     */
+    public static boolean isInternalOrReservedUrl(String url) {
+        if (null == url) {
+            return true;
+        }
+        return isInternalOrReservedHost(url2host(url));
+    }
+
+
+    /**
+     * Same as {@link #isInternalOrReservedUrl(String)} but for an already parsed host name or ip literal.
+     *
+     * @param host host name or ip literal
+     * @return true if the host must not be requested (also when it is empty or cannot be resolved)
+     */
+    public static boolean isInternalOrReservedHost(String host) {
+        if (null == host || host.equals("")) {
+            return true;
+        }
+        String ip = host2ip(host);
+        if (ip.equals("")) {
+            return true;
+        }
+        try {
+            return isReservedIp(ip) || isInternalIp(ip);
+        } catch (Exception e) {
+            // e.g. an ip format the subnet check cannot evaluate: fail closed
+            logger.error("[-] SSRF check failed. Cannot evaluate ip: " + ip);
+            return true;
+        }
+    }
+
+
+    private static boolean isReservedIp(String strIP) {
+        try {
+            InetAddress addr = InetAddress.getByName(strIP);
+            return addr.isAnyLocalAddress() || addr.isLoopbackAddress()
+                    || addr.isSiteLocalAddress() || addr.isLinkLocalAddress();
+        } catch (Exception e) {
+            return true;
+        }
     }
 
 
