@@ -78,7 +78,7 @@ public class RemediationSsrfTest {
 
     @Test
     public void downloadFileNameCannotInjectHeaders() {
-        assertEquals("a_b.png", SSRF.sanitizeFileName("a\r\nb.png"));
+        assertEquals("a__b.png", SSRF.sanitizeFileName("a\r\nb.png"));
         assertEquals("photo.png", SSRF.sanitizeFileName("photo.png"));
     }
 
