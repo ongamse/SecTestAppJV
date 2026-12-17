@@ -49,6 +49,18 @@ public class WebUtils {
     }
 
 
+    /**
+     * Remove CR, LF and NUL so untrusted data cannot split an HTTP header (CWE-113).
+     * Returns null for null input so callers keep the "no header value" behaviour.
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replaceAll("[\\r\\n\\x00]", "");
+    }
+
+
     public static String getFileExtension(String fullName) {
         Preconditions.checkNotNull(fullName);
         String fileName = (new File(fullName)).getName();

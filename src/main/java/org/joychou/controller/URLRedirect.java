@@ -12,6 +12,7 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 
 import org.joychou.security.SecurityUtil;
+import org.joychou.util.WebUtils;
 
 /**
  * The vulnerability code and security code of Java url redirect.
@@ -52,7 +53,7 @@ public class URLRedirect {
     @RequestMapping("/sendRedirect")
     @ResponseBody
     public static void sendRedirect(HttpServletRequest request, HttpServletResponse response) throws IOException {
-        String url = request.getParameter("url");
+        String url = WebUtils.sanitizeHeaderValue(request.getParameter("url"));
         response.sendRedirect(url); // 302 redirect
     }
 
