@@ -80,8 +80,10 @@ joychou/joychou123
 ``` 
 spring.datasource.url=jdbc:mysql://127.0.0.1:3306/java_sec_code
 spring.datasource.username=root
-spring.datasource.password=woshishujukumima
+spring.datasource.password=<your mysql password>
 ```
+
+密码从环境变量 `JSC_DB_PASSWORD` 读取（`spring.datasource.password=${JSC_DB_PASSWORD:}`）。可选的 `jsc.accessKey.*` 从 `JSC_ACCESS_KEY_ID` 和 `JSC_ACCESS_KEY_SECRET` 读取。
 
 - Docker
 - IDEA
