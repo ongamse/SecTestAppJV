@@ -13,3 +13,21 @@ Every remediation must ship with a regression test that fails without the fix an
   - `sectestappjv_remediation_tests` — full build and test suite; fails if no tests exist.
   - `sectestappjv_remediation_regression` — runs only `Remediation*Test` (`mvn -Dtest='Remediation*Test' test`); fails if none are found.
 - Do not delete or weaken an existing test to make a fix pass; fix the code instead.
+
+<!-- harness-remediation:sec-header-crlf -->
+### sec-header-crlf — Sanitize values written to response headers
+
+Request-derived values (Origin, Location, file names, query params) must pass through SecurityUtil.headerValue(), which strips CR/LF and control characters, before setHeader/addHeader.
+<!-- /harness-remediation -->
+
+<!-- harness-remediation:sec-sql-bind -->
+### sec-sql-bind — Bind SQL parameters and allowlist identifiers
+
+Use PreparedStatement placeholders in JDBC and #{} in MyBatis mappers for values. Since #{} cannot bind identifiers, restrict ORDER BY columns to an allowlist.
+<!-- /harness-remediation -->
+
+<!-- harness-remediation:sec-script-sandbox -->
+### sec-script-sandbox — Never evaluate untrusted scripts unrestricted
+
+The /groovy endpoint evaluates user input only through a SecureASTCustomizer that permits arithmetic expressions alone (no imports, closures or method calls). Keep new scripting endpoints behind a deny-by-default whitelist.
+<!-- /harness-remediation -->
