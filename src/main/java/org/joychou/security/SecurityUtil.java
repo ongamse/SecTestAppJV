@@ -25,6 +25,9 @@ public class SecurityUtil {
             new HashSet<>(Arrays.asList("whoami", "ls", "pwd", "id", "uname"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
     // CR, LF and the other control characters (tab excepted), plus the Unicode line separators.
+    // Whitespace, control characters, backslash and Unicode line separators: never valid in a redirect target.
+    private static final Pattern URL_UNSAFE_PATTERN =
+            Pattern.compile("[\\x00-\\x20\\x7F\\\\\\u0085\\u2028\\u2029]");
     private static final Pattern HEADER_UNSAFE_PATTERN =
             Pattern.compile("[\\x00-\\x08\\x0A-\\x1F\\x7F\\u0085\\u2028\\u2029]");
 
@@ -72,6 +75,55 @@ public class SecurityUtil {
 
 
     /**
+     * Strictly extract the lower-cased host of an absolute http(s) url.
+     * Fails closed (null) for non http(s) urls, urls containing backslashes, whitespace or control
+     * characters, urls with userinfo ({@code user@host}), and urls whose host cannot be parsed.
+     *
+     * @param url url
+     * @return lower-cased host, or null when the url is not acceptable
+     */
+    public static String getStrictHost(String url) {
+        if (url == null || URL_UNSAFE_PATTERN.matcher(url).find() || !isHttp(url)) {
+            return null;
+        }
+        try {
+            URI uri = new URI(url);
+            if (uri.getRawUserInfo() != null) {
+                return null;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isEmpty()) {
+                return null;
+            }
+            return host.toLowerCase();
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+
+    /**
+     * Validate an open-redirect target. Accepts either an absolute http(s) url whose host passes
+     * {@link #checkURL(String)} or a same-site absolute path (single leading slash).
+     *
+     * @param url the user supplied redirect target
+     * @return the url when it is safe to redirect to; null otherwise
+     */
+    public static String checkRedirectURL(String url) {
+        if (url == null) {
+            return null;
+        }
+        if (checkURL(url) != null) {
+            return url;
+        }
+        if (url.startsWith("/") && !url.startsWith("//") && !URL_UNSAFE_PATTERN.matcher(url).find()) {
+            return url;
+        }
+        return null;
+    }
+
+
+    /**
      * 同时支持一级域名和多级域名，相关配置在resources目录下url/url_safe_domain.xml文件。
      * 优先判断黑名单，如果满足黑名单return null。
      *
@@ -88,10 +140,10 @@ public class SecurityUtil {
         ArrayList<String> blockDomains = WebConfig.getBlockDomains();
 
         try {
-            String host = gethost(url);
-
-            // 必须http/https
-            if (!isHttp(url)) {
+            // Must be http/https; backslash, userinfo (user@host), whitespace/control chars and
+            // unparsable hosts are rejected because browsers and java parsers disagree on them.
+            String host = getStrictHost(url);
+            if (host == null) {
                 return null;
             }
 
