@@ -7,10 +7,15 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.security.Principal;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -60,11 +65,12 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connect to database successfully.");
 
-            // sqli vuln code
-            Statement statement = con.createStatement();
-            String sql = "select * from users where username = '" + username + "'";
-            logger.info(sql);
-            ResultSet rs = statement.executeQuery(sql);
+            // bound parameter instead of string concatenation
+            String sql = "select * from users where username = ?";
+            PreparedStatement statement = con.prepareStatement(sql);
+            statement.setString(1, username);
+            logger.info(statement.toString());
+            ResultSet rs = statement.executeQuery();
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
@@ -92,7 +98,10 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
+
+        // only the authenticated user's own record may be looked up
+        username = authorizedUsername(request, username);
 
         StringBuilder result = new StringBuilder();
         try {
@@ -103,7 +112,8 @@ public class SQLI {
                 System.out.println("Connect to database successfully.");
 
             // fix code
-            String sql = "select * from users where username = ?";
+            // do not select the password column
+            String sql = "select id, username from users where username = ?";
             PreparedStatement st = con.prepareStatement(sql);
             st.setString(1, username);
 
@@ -112,8 +122,7 @@ public class SQLI {
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
-                String res_pwd = rs.getString("password");
-                String info = String.format("%s: %s\n", res_name, res_pwd);
+                String info = String.format("%s\n", res_name);
                 result.append(info);
                 logger.info(info);
             }
@@ -146,8 +155,9 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connecting to Database successfully.");
 
-            String sql = "select * from users where username = '" + username + "'";
+            String sql = "select * from users where username = ?";
             PreparedStatement st = con.prepareStatement(sql);
+            st.setString(1, username);
 
             logger.info(st.toString());
             ResultSet rs = st.executeQuery();
@@ -179,8 +189,9 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln01(username);
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        String own = authorizedUsername(request, username);
+        return redact(userMapper.findByUserNameVuln01(own));
     }
 
     /**
@@ -189,8 +200,16 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln02(username);
+    public List<User> mybatisVuln02(@RequestParam("username") String username, HttpServletRequest request) {
+        String own = authorizedUsername(request, username);
+        // LIKE match can also hit other users' rows, so keep only the caller's own record
+        List<User> own_rows = new ArrayList<>();
+        for (User u : userMapper.findByUserNameVuln02(own)) {
+            if (own.equals(u.getUsername())) {
+                own_rows.add(u);
+            }
+        }
+        return redact(own_rows);
     }
 
     /**
@@ -200,7 +219,76 @@ public class SQLI {
      */
     @GetMapping("/mybatis/orderby/vuln03")
     public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
-        return userMapper.findByUserNameVuln03(sort);
+        return redact(userMapper.findByUserNameVuln03(orderByColumn(sort)));
+    }
+
+    /**
+     * ORDER BY columns cannot be bound as parameters, so only allow known column names.
+     *
+     * @return the column name when allowed, otherwise null (no ordering is applied)
+     */
+    static String orderByColumn(String sort) {
+        // "password" is intentionally not allowed: ordering by it leaks hash ordering
+        if ("id".equals(sort) || "username".equals(sort)) {
+            return sort;
+        }
+        return null;
+    }
+
+    /**
+     * Object-level authorization: a caller may only look up their own user record.
+     *
+     * @return the authenticated principal's username when it equals the requested one
+     * @throws AccessException 401 when not authenticated, 403 when requesting another user
+     */
+    static String authorizedUsername(HttpServletRequest request, String requested) {
+        Principal principal = request.getUserPrincipal();
+        if (principal == null) {
+            throw new AccessException(HttpStatus.UNAUTHORIZED, "Login required");
+        }
+        String current = principal.getName();
+        if (current == null || !current.equals(requested)) {
+            throw new AccessException(HttpStatus.FORBIDDEN, "Not allowed to access this user");
+        }
+        return current;
+    }
+
+    static class AccessException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+        private final HttpStatus status;
+
+        AccessException(HttpStatus status, String message) {
+            super(message);
+            this.status = status;
+        }
+
+        HttpStatus getStatus() {
+            return status;
+        }
+    }
+
+    @ExceptionHandler(AccessException.class)
+    public ResponseEntity<String> handleAccessException(AccessException e) {
+        return ResponseEntity.status(e.getStatus()).body(e.getMessage());
+    }
+
+    /**
+     * Never return the stored password (hash) to the client.
+     */
+    static User redact(User user) {
+        if (user != null) {
+            user.setPassword(null);
+        }
+        return user;
+    }
+
+    static List<User> redact(List<User> users) {
+        if (users != null) {
+            for (User u : users) {
+                redact(u);
+            }
+        }
+        return users;
     }
 
 
@@ -209,8 +297,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec01?username=joychou">http://localhost:8080/sqli/mybatis/sec01?username=joychou</a>
      */
     @GetMapping("/mybatis/sec01")
-    public User mybatisSec01(@RequestParam("username") String username) {
-        return userMapper.findByUserName(username);
+    public User mybatisSec01(@RequestParam("username") String username, HttpServletRequest request) {
+        String own = authorizedUsername(request, username);
+        return redact(userMapper.findByUserName(own));
     }
 
     /**

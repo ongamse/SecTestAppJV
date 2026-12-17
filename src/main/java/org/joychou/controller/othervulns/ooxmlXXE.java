@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.HtmlUtils;
 
 import java.io.IOException;
 import java.util.Iterator;
@@ -70,6 +71,7 @@ public class ooxmlXXE {
             }
         }
 
-        return sbResult.toString();
+        // Cell contents come from the uploaded file: HTML-encode before echoing them back.
+        return HtmlUtils.htmlEscape(sbResult.toString());
     }
 }
