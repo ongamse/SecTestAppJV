@@ -64,6 +64,13 @@ public class RemediationXssTest {
     }
 
     @Test
+    public void fastjsonHasNoEmbeddedPayloadMain() {
+        for (java.lang.reflect.Method m : Fastjson.class.getDeclaredMethods()) {
+            assertFalse("Fastjson must not embed a dev-only payload main()", "main".equals(m.getName()));
+        }
+    }
+
+    @Test
     public void xxeDocumentBuilderEncodesNodeContent() {
         MockHttpServletRequest req = new MockHttpServletRequest();
         req.setContent("<a><b>&lt;script&gt;</b></a>".getBytes(StandardCharsets.UTF_8));
