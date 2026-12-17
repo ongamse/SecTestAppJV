@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final java.util.Set<String> ALLOWED_COMMANDS = new java.util.HashSet<String>(
+            java.util.Arrays.asList("whoami", "id", "date", "uname", "hostname", "pwd", "uptime", "ls"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -205,6 +207,34 @@ public class SecurityUtil {
         }
 
         return input;
+    }
+
+
+    /**
+     * Parse a user supplied command line into an argv list that is safe to hand to
+     * {@link ProcessBuilder} (no shell). The executable must be in a fixed allowlist and every
+     * argument must match {@link #FILTER_PATTERN}.
+     *
+     * @param cmd whitespace separated command line
+     * @return argv list, or null if the command is not allowed
+     */
+    public static java.util.List<String> parseAllowedCommand(String cmd) {
+        if (cmd == null || cmd.trim().isEmpty()) {
+            return null;
+        }
+        String[] tokens = cmd.trim().split("\\s+");
+        if (!ALLOWED_COMMANDS.contains(tokens[0])) {
+            return null;
+        }
+        java.util.List<String> argv = new ArrayList<String>();
+        argv.add(tokens[0]);
+        for (int i = 1; i < tokens.length; i++) {
+            if (cmdFilter(tokens[i]) == null) {
+                return null;
+            }
+            argv.add(tokens[i]);
+        }
+        return argv;
     }
 
 
