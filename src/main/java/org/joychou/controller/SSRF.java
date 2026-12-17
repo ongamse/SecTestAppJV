@@ -130,7 +130,7 @@ public class SSRF {
 
             String downLoadImgFileName = WebUtils.getNameWithoutExtension(safeUrl) + "." + WebUtils.getFileExtension(safeUrl);
             // download
-            response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
+            response.setHeader("content-disposition", "attachment;fileName=" + SecurityUtil.headerValue(downLoadImgFileName));
 
             URL u = new URL(safeUrl);
             int length;

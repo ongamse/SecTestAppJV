@@ -71,6 +71,15 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void headerValueStripsCrlfAndControlChars() {
+        assertEquals("http://a.example/xSet-Cookie: a=b",
+                SecurityUtil.headerValue("http://a.example/x\r\nSet-Cookie: a=b"));
+        assertEquals("ab", SecurityUtil.headerValue("a\u0000b\u007f"));
+        assertEquals("a\tb", SecurityUtil.headerValue("a\tb"));
+        assertNull(SecurityUtil.headerValue(null));
+    }
+
+    @Test
     public void untrustedUrlIsNotAccepted() {
         assertNull(SecurityUtil.checkURL("http://untrusted.example/path"));
     }

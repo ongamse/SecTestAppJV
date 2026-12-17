@@ -279,6 +279,29 @@ public class SecurityUtil {
         return sb.toString();
     }
 
+    /**
+     * Sanitize a value before it is placed into an HTTP response header, to prevent
+     * CRLF / header injection (response splitting). CR, LF and other control characters
+     * (except horizontal tab) are removed.
+     *
+     * @param value header value, may be null
+     * @return the sanitized value, or null if the input is null
+     */
+    public static String headerValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if ((ch < 0x20 && ch != '\t') || ch == 0x7F) {
+                continue;
+            }
+            sb.append(ch);
+        }
+        return sb.toString();
+    }
+
     public static void main(String[] args) {
     }
 
