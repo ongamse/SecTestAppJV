@@ -10,6 +10,7 @@ import java.io.ObjectOutputStream;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 
 public class RemediationBaselineTest {
@@ -71,5 +72,28 @@ public class RemediationBaselineTest {
     @Test
     public void untrustedUrlIsNotAccepted() {
         assertNull(SecurityUtil.checkURL("http://untrusted.example/path"));
+    }
+
+    @Test
+    public void httpUtilsRejectsUntrustedOutboundUrls() throws Exception {
+        String rejected = "[-] SSRF check failed";
+        assertEquals(rejected, org.joychou.util.HttpUtils.okhttp("http://169.254.169.254/latest/meta-data/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.URLConnection("file:///etc/passwd"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.HttpURLConnection("http://127.0.0.1:8080/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.httpClient("http://untrusted.example/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.commonHttpClient("http://untrusted.example/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.request("http://untrusted.example/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.Jsoup("http://untrusted.example/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.HttpAsyncClients("http://untrusted.example/"));
+        assertEquals(rejected, org.joychou.util.HttpUtils.okhttp(null));
+    }
+
+    @Test
+    public void jdbcUrlMustPassHostAllowlist() {
+        assertFalse(org.joychou.controller.Jdbc.isAllowedJdbcUrl("jdbc:postgresql://169.254.169.254:5432/db", "postgresql"));
+        assertFalse(org.joychou.controller.Jdbc.isAllowedJdbcUrl("jdbc:postgresql://untrusted.example/db?socketFactory=x", "postgresql"));
+        assertFalse(org.joychou.controller.Jdbc.isAllowedJdbcUrl("jdbc:db2://untrusted.example:50000/db", "db2"));
+        assertFalse(org.joychou.controller.Jdbc.isAllowedJdbcUrl("jdbc:mysql://localhost/db", "postgresql"));
+        assertFalse(org.joychou.controller.Jdbc.isAllowedJdbcUrl(null, "postgresql"));
     }
 }

@@ -12,6 +12,7 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.nio.client.CloseableHttpAsyncClient;
 import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
+import org.joychou.security.SecurityUtil;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
@@ -35,10 +36,32 @@ public class HttpUtils {
 
     private final static Logger logger = LoggerFactory.getLogger(HttpUtils.class);
 
+    private final static String SSRF_CHECK_FAILED = "[-] SSRF check failed";
+
+    /**
+     * Validate an outbound url against the project's allowlist (http/https only, safe domains, block domains).
+     *
+     * @param url untrusted url
+     * @return the validated url, or null if the url is not allowed
+     */
+    private static String checkedUrl(String url) {
+        String safeUrl = SecurityUtil.checkURL(url);
+        if (safeUrl == null) {
+            logger.error("[-] SSRF check failed. Illegal outbound url rejected.");
+        }
+        return safeUrl;
+    }
+
+
     public static String commonHttpClient(String url) {
 
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
+
         HttpClient client = new HttpClient();
-        GetMethod method = new GetMethod(url);
+        GetMethod method = new GetMethod(safeUrl);
 
         try {
             client.executeMethod(method); // send request
@@ -55,8 +78,12 @@ public class HttpUtils {
 
 
     public static String request(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
-            return Request.Get(url).execute().returnContent().toString();
+            return Request.Get(safeUrl).execute().returnContent().toString();
         } catch (Exception e) {
             return e.getMessage();
         }
@@ -67,10 +94,15 @@ public class HttpUtils {
 
         StringBuilder result = new StringBuilder();
 
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
+
         try {
 
             CloseableHttpClient client = HttpClients.createDefault();
-            HttpGet httpGet = new HttpGet(url);
+            HttpGet httpGet = new HttpGet(safeUrl);
             // set redirect enable false
             // httpGet.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
             HttpResponse httpResponse = client.execute(httpGet); // send request
@@ -90,8 +122,12 @@ public class HttpUtils {
 
 
     public static String URLConnection(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
-            URL u = new URL(url);
+            URL u = new URL(safeUrl);
             URLConnection urlConnection = u.openConnection();
             BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
             String inputLine;
@@ -114,8 +150,12 @@ public class HttpUtils {
      * UserAgent is Java/1.8.0_102.
      */
     public static String HttpURLConnection(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
-            URL u = new URL(url);
+            URL u = new URL(safeUrl);
             URLConnection urlConnection = u.openConnection();
             HttpURLConnection conn = (HttpURLConnection) urlConnection;
 //             conn.setInstanceFollowRedirects(false);
@@ -143,8 +183,12 @@ public class HttpUtils {
      * @param url http request url
      */
     public static String Jsoup(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
-            Document doc = Jsoup.connect(url)
+            Document doc = Jsoup.connect(safeUrl)
 //                    .followRedirects(false)
                     .timeout(3000)
                     .cookie("name", "joychou") // request cookies
@@ -162,9 +206,13 @@ public class HttpUtils {
      * UserAgent is <code>okhttp/2.5.0</code>.
      */
     public static String okhttp(String url) throws IOException {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         OkHttpClient client = new OkHttpClient();
 //         client.setFollowRedirects(false);
-        com.squareup.okhttp.Request ok_http = new com.squareup.okhttp.Request.Builder().url(url).build();
+        com.squareup.okhttp.Request ok_http = new com.squareup.okhttp.Request.Builder().url(safeUrl).build();
         return client.newCall(ok_http).execute().body().string();
     }
 
@@ -177,8 +225,12 @@ public class HttpUtils {
      * @param url http request url
      */
     public static void imageIO(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return;
+        }
         try {
-            URL u = new URL(url);
+            URL u = new URL(safeUrl);
             // Only remote http(s) pictures are allowed; reject file:, jar:, etc. to prevent local file reads.
             String protocol = u.getProtocol();
             if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
@@ -200,8 +252,12 @@ public class HttpUtils {
      * @param url http request url
      */
     public static void IOUtils(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return;
+        }
         try {
-            IOUtils.toByteArray(URI.create(url));
+            IOUtils.toByteArray(URI.create(safeUrl));
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
@@ -209,10 +265,14 @@ public class HttpUtils {
 
 
     public static String HttpAsyncClients(String url) {
+        String safeUrl = checkedUrl(url);
+        if (safeUrl == null) {
+            return SSRF_CHECK_FAILED;
+        }
         CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
         try {
             httpclient.start();
-            final HttpGet request = new HttpGet(url);
+            final HttpGet request = new HttpGet(safeUrl);
             Future<HttpResponse> future = httpclient.execute(request, null);
             HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
             return EntityUtils.toString(response.getEntity());

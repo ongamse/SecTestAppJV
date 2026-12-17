@@ -121,11 +121,18 @@ public class SSRF {
         InputStream inputStream = null;
         OutputStream outputStream = null;
         try {
-            String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
+            // Only allow http(s) urls that pass the project's url allowlist/blocklist.
+            String safeUrl = SecurityUtil.checkURL(url);
+            if (safeUrl == null) {
+                logger.error("[-] SSRF check failed. Illegal outbound url rejected.");
+                return;
+            }
+
+            String downLoadImgFileName = WebUtils.getNameWithoutExtension(safeUrl) + "." + WebUtils.getFileExtension(safeUrl);
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
-            URL u = new URL(url);
+            URL u = new URL(safeUrl);
             int length;
             byte[] bytes = new byte[1024];
             inputStream = u.openStream(); // send request
