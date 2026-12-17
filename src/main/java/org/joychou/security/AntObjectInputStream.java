@@ -4,6 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * RASP：Hook java/io/ObjectInputStream类的resolveClass方法
@@ -15,8 +18,42 @@ public class AntObjectInputStream extends ObjectInputStream {
 
     protected final Logger logger= LoggerFactory.getLogger(AntObjectInputStream.class);
 
+    /**
+     * Only these classes may be deserialized (allowlist). Everything else is rejected
+     * before it is loaded, so gadget classes never get instantiated.
+     */
+    private static final Set<String> ALLOWED_CLASSES = new HashSet<String>(Arrays.asList(
+            "java.lang.String",
+            "java.lang.Number",
+            "java.lang.Boolean",
+            "java.lang.Character",
+            "java.lang.Byte",
+            "java.lang.Short",
+            "java.lang.Integer",
+            "java.lang.Long",
+            "java.lang.Float",
+            "java.lang.Double",
+            "org.joychou.dao.User",
+            "org.joychou.security.AntObjectInputStream$MyObject"
+    ));
+
     public AntObjectInputStream(InputStream inputStream) throws IOException {
         super(inputStream);
+    }
+
+    static boolean isAllowed(String className) {
+        // Array descriptors look like "[B" or "[Ljava.lang.String;" - check the element type.
+        String name = className;
+        while (name.startsWith("[")) {
+            name = name.substring(1);
+        }
+        if (name.length() == 1) {
+            return true; // primitive array element type (B, I, J, ...)
+        }
+        if (name.startsWith("L") && name.endsWith(";")) {
+            name = name.substring(1, name.length() - 1);
+        }
+        return ALLOWED_CLASSES.contains(name);
     }
 
     /**
@@ -35,6 +72,10 @@ public class AntObjectInputStream extends ObjectInputStream {
 
         // Deserialize class name: org.joychou.security.AntObjectInputStream$MyObject
         logger.info("Deserialize class name: " + className);
+
+        if (!isAllowed(className)) {
+            throw new InvalidClassException("Unauthorized deserialization attempt", className);
+        }
 
         String[] denyClasses = {"java.net.InetAddress",
                                 "org.apache.commons.collections.Transformer",
