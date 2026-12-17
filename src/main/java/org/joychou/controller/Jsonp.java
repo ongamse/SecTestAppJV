@@ -9,6 +9,7 @@ import org.apache.commons.lang.StringUtils;
 import org.joychou.security.SecurityUtil;
 import org.joychou.util.LoginUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -37,6 +38,15 @@ public class Jsonp {
 
     @Autowired
     CookieCsrfTokenRepository cookieCsrfTokenRepository;
+    /**
+     * Reject JSONP requests whose callback is not a plain JavaScript identifier.
+     */
+    @ExceptionHandler(IllegalArgumentException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public String invalidCallback(IllegalArgumentException e) {
+        return "error";
+    }
+
     /**
      * Set the response content-type to application/javascript.
      * <p>
