@@ -123,7 +123,13 @@ public class SSRF {
         try {
             String downLoadImgFileName = WebUtils.getNameWithoutExtension(url) + "." + WebUtils.getFileExtension(url);
             // download
-            response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
+            String safeDisposition = SecurityUtil.headerValueFilter("attachment;fileName=" + downLoadImgFileName);
+            if (safeDisposition == null) {
+                // CR/LF in the file name would allow response splitting
+                response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                return;
+            }
+            response.setHeader("content-disposition", safeDisposition);
 
             if (!SecurityUtil.checkSSRFWithoutRedirect(url) || !SecurityUtil.isHttp(url)) {
                 logger.error("[-] SSRF check failed: " + url);

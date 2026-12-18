@@ -41,8 +41,14 @@ public class URLRedirect {
     @ResponseBody
     public static void setHeader(HttpServletRequest request, HttpServletResponse response) {
         String url = request.getParameter("url");
+        String location = SecurityUtil.headerValueFilter(url);
+        if (url != null && location == null) {
+            // CR/LF or other control characters in a header value enable response splitting
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            return;
+        }
         response.setStatus(HttpServletResponse.SC_MOVED_PERMANENTLY); // 301 redirect
-        response.setHeader("Location", url);
+        response.setHeader("Location", location);
     }
 
 

@@ -309,6 +309,27 @@ public class SecurityUtil {
         }
     }
 
+    /**
+     * Validate a value that is about to be placed in an HTTP response header (prevents CRLF /
+     * response splitting, CWE-113). Any ISO control character other than horizontal tab
+     * (CR, LF, NUL, ...) makes the value unsafe.
+     *
+     * @param value candidate header value
+     * @return the original value when safe; null when the value is null or contains control characters
+     */
+    public static String headerValueFilter(String value) {
+        if (value == null) {
+            return null;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch != '\t' && Character.isISOControl(ch)) {
+                return null;
+            }
+        }
+        return value;
+    }
+
     public static void main(String[] args) {
     }
 
