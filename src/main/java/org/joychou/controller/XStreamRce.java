@@ -26,6 +26,9 @@ public class XStreamRce {
         String xml = WebUtils.getRequestBody(request);
         // XppDriver does not resolve DOCTYPE/external entities (DomDriver's DOM parser does).
         XStream xstream = new XStream(new XppDriver());
+        // deny everything except an explicit allowlist of types
+        XStream.setupDefaultSecurity(xstream);
+        xstream.allowTypes(new Class[]{User.class});
         xstream.fromXML(xml);
         return "xstream";
     }
