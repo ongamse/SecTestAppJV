@@ -35,9 +35,16 @@ public class Cors {
     }
 
     @GetMapping("/vuln/setHeader")
-    public String vuls2(HttpServletResponse response) {
-        // 后端设置Access-Control-Allow-Origin为*的情况下，跨域的时候前端如果设置withCredentials为true会异常
-        response.setHeader("Access-Control-Allow-Origin", "*");
+    public String vuls2(HttpServletRequest request, HttpServletResponse response) {
+        // no wildcard: only an allowlisted Origin is allowed, and never together with credentials
+        String origin = request.getHeader("origin");
+        if (origin != null && SecurityUtil.checkURL(SecurityUtil.headerValueFilter(origin)) == null) {
+            return "Origin is not safe.";
+        }
+        if (origin != null) {
+            response.setHeader("Access-Control-Allow-Origin", SecurityUtil.headerValueFilter(origin));
+            response.setHeader("Vary", "Origin");
+        }
         return info;
     }
 

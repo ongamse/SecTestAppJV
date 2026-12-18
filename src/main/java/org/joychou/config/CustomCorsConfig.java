@@ -21,9 +21,11 @@ public class CustomCorsConfig extends WebMvcRegistrationsAdapter {
             @Override
             public void addCorsMappings(CorsRegistry registry) {
                 // 为了支持一级域名，重写了checkOrigin
-                //String[] allowOrigins = {"joychou.org", "http://test.joychou.me"};
+                // Spring's CorsRegistration defaults to allowedOrigins("*"), which together with
+                // allowCredentials(true) reflects any Origin. Clear the defaults so only the
+                // allowlist in CustomCorsProcessor (SecurityUtil.checkURL) can approve an origin.
                 registry.addMapping("/cors/sec/webMvcConfigurer") // /**表示所有路由path
-                        //.allowedOrigins(allowOrigins)
+                        .allowedOrigins(new String[0])
                         .allowedMethods("GET", "POST")
                         .allowCredentials(true);
             }
