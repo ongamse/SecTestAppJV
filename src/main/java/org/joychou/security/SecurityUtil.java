@@ -5,6 +5,9 @@ import org.joychou.security.ssrf.SSRFChecker;
 import org.joychou.security.ssrf.SocketHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+
+import javax.servlet.http.HttpServletRequest;
 
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
@@ -276,6 +279,34 @@ public class SecurityUtil {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Object-level authorization: the authenticated principal may only access the user record
+     * that belongs to it, unless it has the ADMIN role.
+     *
+     * @param request        current request carrying the authentication context
+     * @param targetUsername owner (username) of the requested record
+     * @return true if the caller owns the record or is an admin; false otherwise (fail closed)
+     */
+    public static boolean isOwnerOrAdmin(HttpServletRequest request, String targetUsername) {
+        if (request == null || request.getUserPrincipal() == null || targetUsername == null) {
+            return false;
+        }
+        if (request.isUserInRole("ADMIN")) {
+            return true;
+        }
+        return targetUsername.equals(request.getUserPrincipal().getName());
+    }
+
+    /**
+     * Same as {@link #isOwnerOrAdmin(HttpServletRequest, String)} but throws
+     * {@link AccessDeniedException} (rendered as 403 by spring security) when not authorized.
+     */
+    public static void requireOwnerOrAdmin(HttpServletRequest request, String targetUsername) {
+        if (!isOwnerOrAdmin(request, targetUsername)) {
+            throw new AccessDeniedException("Access to the requested record is denied.");
+        }
     }
 
     public static void main(String[] args) {

@@ -10,7 +10,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.List;
 
 
@@ -93,7 +95,10 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
+
+        // Object-level authorization: only the owner (or an admin) may read this user's record.
+        SecurityUtil.requireOwnerOrAdmin(request, username);
 
         StringBuilder result = new StringBuilder();
         try {
@@ -181,8 +186,37 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln01(username);
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorizeRecords(request, userMapper.findByUserNameVuln01(username));
+    }
+
+    /**
+     * Object-level authorization for a single record: only the owner or an admin may read it.
+     * A missing record is returned as null; a record owned by someone else raises a 403.
+     */
+    private static User authorizeRecord(HttpServletRequest request, User record) {
+        if (record == null) {
+            return null;
+        }
+        SecurityUtil.requireOwnerOrAdmin(request, record.getUsername());
+        return record;
+    }
+
+    /**
+     * Object-level authorization for a result set: records the caller does not own are dropped
+     * (admins see all).
+     */
+    private static List<User> authorizeRecords(HttpServletRequest request, List<User> records) {
+        List<User> allowed = new ArrayList<>();
+        if (records == null) {
+            return allowed;
+        }
+        for (User record : records) {
+            if (SecurityUtil.isOwnerOrAdmin(request, record.getUsername())) {
+                allowed.add(record);
+            }
+        }
+        return allowed;
     }
 
     /**
@@ -191,8 +225,8 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln02(username);
+    public List<User> mybatisVuln02(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorizeRecords(request, userMapper.findByUserNameVuln02(username));
     }
 
     /**
@@ -212,8 +246,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec01?username=joychou">http://localhost:8080/sqli/mybatis/sec01?username=joychou</a>
      */
     @GetMapping("/mybatis/sec01")
-    public User mybatisSec01(@RequestParam("username") String username) {
-        return userMapper.findByUserName(username);
+    public User mybatisSec01(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorizeRecord(request, userMapper.findByUserName(username));
     }
 
     /**
@@ -221,8 +255,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec02?id=1">http://localhost:8080/sqli/mybatis/sec02?id=1</a>
      */
     @GetMapping("/mybatis/sec02")
-    public User mybatisSec02(@RequestParam("id") Integer id) {
-        return userMapper.findById(id);
+    public User mybatisSec02(@RequestParam("id") Integer id, HttpServletRequest request) {
+        return authorizeRecord(request, userMapper.findById(id));
     }
 
 
