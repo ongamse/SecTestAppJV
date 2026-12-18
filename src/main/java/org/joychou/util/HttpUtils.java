@@ -5,6 +5,7 @@ import org.apache.commons.httpclient.HttpClient;
 import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpResponse;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.fluent.Request;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
@@ -12,6 +13,7 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.impl.nio.client.CloseableHttpAsyncClient;
 import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
+import org.joychou.security.SecurityUtil;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.slf4j.Logger;
@@ -34,6 +36,20 @@ import java.util.concurrent.*;
 public class HttpUtils {
 
     private final static Logger logger = LoggerFactory.getLogger(HttpUtils.class);
+
+    private static final String SSRF_CHECK_FAILED = "[-] SSRF check failed";
+
+    /**
+     * Only http/https urls whose host does not resolve to an internal, loopback or
+     * link-local address are allowed. Fails closed on any parsing/resolution error.
+     */
+    private static boolean isSafeUrl(String url) {
+        try {
+            return SecurityUtil.checkSSRFWithoutRedirect(url);
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     public static String commonHttpClient(String url) {
 
@@ -90,9 +106,15 @@ public class HttpUtils {
 
 
     public static String URLConnection(String url) {
+        if (!isSafeUrl(url)) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
             URL u = new URL(url);
             URLConnection urlConnection = u.openConnection();
+            if (urlConnection instanceof HttpURLConnection) {
+                ((HttpURLConnection) urlConnection).setInstanceFollowRedirects(false);
+            }
             BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
             String inputLine;
             StringBuilder html = new StringBuilder();
@@ -110,15 +132,18 @@ public class HttpUtils {
 
 
     /**
-     * The default setting of followRedirects is true.
+     * Redirects are disabled so that a validated url cannot be redirected to an internal address.
      * UserAgent is Java/1.8.0_102.
      */
     public static String HttpURLConnection(String url) {
+        if (!isSafeUrl(url)) {
+            return SSRF_CHECK_FAILED;
+        }
         try {
             URL u = new URL(url);
             URLConnection urlConnection = u.openConnection();
             HttpURLConnection conn = (HttpURLConnection) urlConnection;
-//             conn.setInstanceFollowRedirects(false);
+            conn.setInstanceFollowRedirects(false);
 //             Many HttpURLConnection methods can send http request, such as getResponseCode, getHeaderField
             InputStream is = conn.getInputStream();  // send request
             BufferedReader in = new BufferedReader(new InputStreamReader(is));
@@ -203,10 +228,14 @@ public class HttpUtils {
 
 
     public static String HttpAsyncClients(String url) {
+        if (!isSafeUrl(url)) {
+            return SSRF_CHECK_FAILED;
+        }
         CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
         try {
             httpclient.start();
             final HttpGet request = new HttpGet(url);
+            request.setConfig(RequestConfig.custom().setRedirectsEnabled(false).build());
             Future<HttpResponse> future = httpclient.execute(request, null);
             HttpResponse response = future.get(6000, TimeUnit.MILLISECONDS);
             return EntityUtils.toString(response.getEntity());

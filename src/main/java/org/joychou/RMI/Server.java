@@ -15,6 +15,10 @@ public class Server implements Hello {
     public static void main(String args[]) {
 
         try {
+            // JEP 290: only allow String / RMI infrastructure types to be deserialized by the registry,
+            // reject everything else (blocks gadget-chain deserialization RCE). Must be set before createRegistry.
+            System.setProperty("sun.rmi.registry.registryFilter",
+                    "java.lang.String;java.rmi.**;org.joychou.RMI.*;!*");
             Server obj = new Server();
             Hello stub = (Hello) UnicastRemoteObject.exportObject(obj, 0);
             LocateRegistry.createRegistry(1099);

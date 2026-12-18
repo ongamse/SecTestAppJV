@@ -14,14 +14,16 @@ import java.io.StringWriter;
 @RequestMapping("/ssti")
 public class SSTI {
 
+    // Constant, server-controlled template. Untrusted data must only be passed via the context.
+    private static final String FIXED_TEMPLATE =
+            "Author: $author, Address: $address, Phone: $phone, Input: $input";
+
     /**
      * SSTI of Java velocity. The latest Velocity version still has this problem.
-     * Fix method: Avoid to use Velocity.evaluate method.
-     * <p>
-     * http://localhost:8080/ssti/velocity?template=%23set($e=%22e%22);$e.getClass().forName(%22java.lang.Runtime%22).getMethod(%22getRuntime%22,null).invoke(null,null).exec(%22open%20-a%20Calculator%22)
-     * Open a calculator in MacOS.
+     * The request parameter is bound as a context variable and is never evaluated as a template,
+     * so Velocity expressions in it are not executed.
      *
-     * @param template exp
+     * @param template user supplied data (treated as plain data)
      */
     @GetMapping("/velocity")
     public void velocity(String template) {
@@ -33,7 +35,10 @@ public class SSTI {
         context.put("address", "217 E Broadway");
         context.put("phone", "555-1337");
 
+        // User input is bound as data only; it is never parsed as a Velocity template.
+        context.put("input", template);
+
         StringWriter swOut = new StringWriter();
-        Velocity.evaluate(context, swOut, "test", template);
+        Velocity.evaluate(context, swOut, "test", FIXED_TEMPLATE);
     }
 }

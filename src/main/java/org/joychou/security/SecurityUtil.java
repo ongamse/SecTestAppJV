@@ -5,6 +5,9 @@ import org.joychou.security.ssrf.SSRFChecker;
 import org.joychou.security.ssrf.SocketHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.access.AccessDeniedException;
+
+import javax.servlet.http.HttpServletRequest;
 
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
@@ -12,12 +15,17 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final Set<String> ALLOWED_COMMANDS = new HashSet<String>(
+            Arrays.asList("whoami", "id", "date", "hostname", "uname", "pwd", "ls"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -209,6 +217,30 @@ public class SecurityUtil {
 
 
     /**
+     * Parse a user supplied command line into an argv array without involving a shell.
+     * Only allowlisted programs are accepted and every argument must pass {@link #cmdFilter(String)}.
+     *
+     * @param cmd command line, e.g. "ls -la /tmp"
+     * @return argv array, or null if the command is not allowed
+     */
+    public static String[] safeCommandArgv(String cmd) {
+        if (cmd == null) {
+            return null;
+        }
+        String[] parts = cmd.trim().split("\\s+");
+        if (parts.length == 0 || !ALLOWED_COMMANDS.contains(parts[0])) {
+            return null;
+        }
+        for (int i = 1; i < parts.length; i++) {
+            if (cmdFilter(parts[i]) == null) {
+                return null;
+            }
+        }
+        return parts;
+    }
+
+
+    /**
      * 过滤mybatis中order by不能用#的情况。
      * 严格限制用户输入只能包含<code>a-zA-Z0-9_-.</code>字符。
      *
@@ -247,6 +279,55 @@ public class SecurityUtil {
         }
 
         return sb.toString();
+    }
+
+    /**
+     * Object-level authorization: the authenticated principal may only access the user record
+     * that belongs to it, unless it has the ADMIN role.
+     *
+     * @param request        current request carrying the authentication context
+     * @param targetUsername owner (username) of the requested record
+     * @return true if the caller owns the record or is an admin; false otherwise (fail closed)
+     */
+    public static boolean isOwnerOrAdmin(HttpServletRequest request, String targetUsername) {
+        if (request == null || request.getUserPrincipal() == null || targetUsername == null) {
+            return false;
+        }
+        if (request.isUserInRole("ADMIN")) {
+            return true;
+        }
+        return targetUsername.equals(request.getUserPrincipal().getName());
+    }
+
+    /**
+     * Same as {@link #isOwnerOrAdmin(HttpServletRequest, String)} but throws
+     * {@link AccessDeniedException} (rendered as 403 by spring security) when not authorized.
+     */
+    public static void requireOwnerOrAdmin(HttpServletRequest request, String targetUsername) {
+        if (!isOwnerOrAdmin(request, targetUsername)) {
+            throw new AccessDeniedException("Access to the requested record is denied.");
+        }
+    }
+
+    /**
+     * Validate a value that is about to be placed in an HTTP response header (prevents CRLF /
+     * response splitting, CWE-113). Any ISO control character other than horizontal tab
+     * (CR, LF, NUL, ...) makes the value unsafe.
+     *
+     * @param value candidate header value
+     * @return the original value when safe; null when the value is null or contains control characters
+     */
+    public static String headerValueFilter(String value) {
+        if (value == null) {
+            return null;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (ch != '\t' && Character.isISOControl(ch)) {
+                return null;
+            }
+        }
+        return value;
     }
 
     public static void main(String[] args) {
