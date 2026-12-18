@@ -125,6 +125,10 @@ public class SSRF {
             // download
             response.setHeader("content-disposition", "attachment;fileName=" + downLoadImgFileName);
 
+            if (!SecurityUtil.checkSSRFWithoutRedirect(url) || !SecurityUtil.isHttp(url)) {
+                logger.error("[-] SSRF check failed: " + url);
+                return;
+            }
             URL u = new URL(url);
             int length;
             byte[] bytes = new byte[1024];

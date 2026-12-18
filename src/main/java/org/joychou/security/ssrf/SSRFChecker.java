@@ -292,7 +292,8 @@ public class SSRFChecker {
             // use URI instead of URL
             URI u = new URI(url);
             if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
+                String host = u.getHost();
+                return host == null ? "" : host;
             }
             return "";
         } catch (Exception e) {
