@@ -3,7 +3,6 @@ package org.joychou.security.ssrf;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URI;
-import java.net.URL;
 import java.util.ArrayList;
 
 import org.apache.commons.lang.StringUtils;
@@ -71,7 +70,16 @@ public class SSRFChecker {
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
 
-                connection = (HttpURLConnection) new URL(finalUrl).openConnection();
+                // only connect to http/https urls that resolve to public addresses
+                URI validatedUri;
+                try {
+                    validatedUri = validateOutboundUrl(finalUrl);
+                } catch (SSRFException e) {
+                    logger.error("[-] SSRF check failed. Dangerous url: " + finalUrl);
+                    return false;
+                }
+
+                connection = (HttpURLConnection) validatedUri.toURL().openConnection();
                 connection.setInstanceFollowRedirects(false);
                 connection.setUseCaches(false); // 设置为false，手动处理跳转，可以拿到每个跳转的URL
                 connection.setConnectTimeout(connectTime);
@@ -286,18 +294,102 @@ public class SSRFChecker {
 
     /**
      * Get host from URL which the protocol must be http:// or https:// and not be //.
+     * Returns an empty string (treated as an illegal url by callers) when the host cannot be determined.
      */
     private static String url2host(String url) {
         try {
             // use URI instead of URL
             URI u = new URI(url);
             if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
+                String host = u.getHost();
+                return host == null ? "" : host;
             }
             return "";
         } catch (Exception e) {
             return "";
         }
+    }
+
+
+    /**
+     * Validate an untrusted URL before the server connects to it. The scheme must be http or https, the url must
+     * not carry user info, and every address the host resolves to must be a public address (loopback, link-local
+     * such as the cloud metadata address, private, carrier-grade NAT, multicast, unspecified and IPv6 unique-local
+     * addresses are rejected, as well as the subnets configured in {@link WebConfig#getSsrfBlockIps()}).
+     * Callers must also disable automatic redirects (or call this method again for every redirect target).
+     *
+     * @param url the untrusted url
+     * @return the parsed url
+     * @throws SSRFException if the url is not allowed
+     */
+    public static URI validateOutboundUrl(String url) {
+        if (null == url) {
+            throw new SSRFException("[-] SSRF check failed. Url is empty");
+        }
+        URI uri;
+        try {
+            uri = new URI(url);
+        } catch (Exception e) {
+            throw new SSRFException("[-] SSRF check failed. Illegal url");
+        }
+        String scheme = uri.getScheme();
+        if (null == scheme || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+            throw new SSRFException("[-] SSRF check failed. Only http and https are allowed");
+        }
+        if (null != uri.getRawUserInfo()) {
+            throw new SSRFException("[-] SSRF check failed. User info is not allowed in url");
+        }
+        checkHost(uri.getHost());
+        return uri;
+    }
+
+
+    /**
+     * Resolve the host and make sure none of its addresses is internal.
+     *
+     * @param host host name or ip literal
+     * @throws SSRFException if the host is empty, cannot be resolved or resolves to an internal address
+     */
+    public static void checkHost(String host) {
+        if (StringUtils.isEmpty(host)) {
+            throw new SSRFException("[-] SSRF check failed. Host is empty");
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(host);
+        } catch (Exception e) {
+            throw new SSRFException("[-] SSRF check failed. Host cannot be resolved: " + host);
+        }
+        for (InetAddress address : addresses) {
+            if (isBlockedAddress(address)) {
+                logger.error("[-] SSRF check failed. Internal IP: " + address.getHostAddress());
+                throw new SSRFException("[-] SSRF check failed. Internal address is not allowed: " + host);
+            }
+        }
+    }
+
+
+    private static boolean isBlockedAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] b = address.getAddress();
+        if (b.length == 4) {
+            int b0 = b[0] & 0xFF;
+            int b1 = b[1] & 0xFF;
+            int b2 = b[2] & 0xFF;
+            if (b0 == 0                                   // 0.0.0.0/8
+                    || (b0 == 100 && (b1 & 0xC0) == 64)   // 100.64.0.0/10 carrier-grade NAT
+                    || (b0 == 192 && b1 == 0 && b2 == 0)  // 192.0.0.0/24
+                    || (b0 == 198 && (b1 & 0xFE) == 18)   // 198.18.0.0/15
+                    || b0 >= 240) {                       // 240.0.0.0/4 reserved and broadcast
+                return true;
+            }
+            return isInternalIp(address.getHostAddress());
+        }
+        // IPv6 unique local addresses fc00::/7
+        return (b[0] & 0xFE) == 0xFC;
     }
 
 }
