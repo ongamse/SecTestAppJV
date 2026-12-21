@@ -11,7 +11,12 @@ import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
 import java.sql.*;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 
 /**
@@ -29,6 +34,10 @@ public class SQLI {
 
     // com.mysql.jdbc.Driver is deprecated. Change to com.mysql.cj.jdbc.Driver.
     private static final String driver = "com.mysql.cj.jdbc.Driver";
+
+    // Columns that may be used in ORDER BY.
+    private static final Set<String> SORTABLE_COLUMNS =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList("id", "username")));
 
     @Value("${spring.datasource.url}")
     private String url;
@@ -60,11 +69,12 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connect to database successfully.");
 
-            // sqli vuln code
-            Statement statement = con.createStatement();
-            String sql = "select * from users where username = '" + username + "'";
+            // bind the user input instead of concatenating it into the sql
+            String sql = "select * from users where username = ?";
+            PreparedStatement statement = con.prepareStatement(sql);
+            statement.setString(1, username);
             logger.info(sql);
-            ResultSet rs = statement.executeQuery(sql);
+            ResultSet rs = statement.executeQuery();
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
@@ -146,8 +156,9 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connecting to Database successfully.");
 
-            String sql = "select * from users where username = '" + username + "'";
+            String sql = "select * from users where username = ?";
             PreparedStatement st = con.prepareStatement(sql);
+            st.setString(1, username);
 
             logger.info(st.toString());
             ResultSet rs = st.executeQuery();
@@ -200,7 +211,25 @@ public class SQLI {
      */
     @GetMapping("/mybatis/orderby/vuln03")
     public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
-        return userMapper.findByUserNameVuln03(sort);
+        // ORDER BY cannot use bound parameters, so only allowlisted column names reach the mapper.
+        String column = toSortColumn(sort);
+        if (column == null) {
+            return Collections.emptyList();
+        }
+        return userMapper.findByUserNameVuln03(column);
+    }
+
+    /**
+     * Map a user supplied sort key to an allowlisted column name.
+     *
+     * @return the column name, or null when the key is not allowlisted
+     */
+    static String toSortColumn(String sort) {
+        if (sort == null) {
+            return null;
+        }
+        String key = sort.trim().toLowerCase(Locale.ROOT);
+        return SORTABLE_COLUMNS.contains(key) ? key : null;
     }
 
 
