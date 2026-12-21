@@ -58,6 +58,24 @@ public class RemediationCommandInjectionTest {
     }
 
     @Test
+    public void scriptEngineDeniesJavaAccessOrFailsClosed() throws Exception {
+        javax.script.ScriptEngine engine;
+        try {
+            engine = Rce.createRestrictedScriptEngine();
+        } catch (IllegalStateException failClosed) {
+            // No Nashorn on this JDK: the sink refuses to evaluate anything.
+            return;
+        }
+        assertEquals(3.0, ((Number) engine.eval("1+2")).doubleValue(), 0.0);
+        try {
+            engine.eval("java.lang.Runtime.getRuntime()");
+            fail("java classes must not be reachable from scripts");
+        } catch (javax.script.ScriptException | RuntimeException expected) {
+            // denied by the class filter
+        }
+    }
+
+    @Test
     public void spelCannotReachTypesOrMethods() {
         SpEL spel = new SpEL();
         assertEquals("3", spel.rce("1+2"));

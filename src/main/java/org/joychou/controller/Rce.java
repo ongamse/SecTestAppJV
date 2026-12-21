@@ -3,8 +3,6 @@ package org.joychou.controller;
 import org.springframework.web.util.HtmlUtils;
 import groovy.lang.GroovyShell;
 import lombok.extern.slf4j.Slf4j;
-import jdk.nashorn.api.scripting.ClassFilter;
-import jdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import org.joychou.security.CommandUtil;
 import org.joychou.security.SecurityUtil;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -113,15 +111,50 @@ public class Rce {
         }
         // Deny every Java class to the script so it cannot reach Runtime/ProcessBuilder, and
         // pass the url as a binding instead of concatenating it into script source.
-        ScriptEngine engine = new NashornScriptEngineFactory().getScriptEngine(new ClassFilter() {
-            @Override
-            public boolean exposeToScripts(String className) {
-                return false;
-            }
-        });
+        ScriptEngine engine = createRestrictedScriptEngine();
         Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
         bindings.put("jsurl", jsurl);
         engine.eval("load(jsurl)", bindings);
+    }
+
+    /**
+     * Builds a Nashorn engine whose ClassFilter denies every Java class. Nashorn types are
+     * resolved reflectively so this class compiles on JDKs without jdk.nashorn.* (removed in
+     * JDK 15). Fails closed: if the filtered engine cannot be created, no script is evaluated
+     * (never falls back to an unfiltered engine).
+     */
+    static ScriptEngine createRestrictedScriptEngine() {
+        try {
+            Class<?> filterType = Class.forName("jdk.nashorn.api.scripting.ClassFilter");
+            Class<?> factoryType = Class.forName("jdk.nashorn.api.scripting.NashornScriptEngineFactory");
+            Object denyAll = java.lang.reflect.Proxy.newProxyInstance(
+                    filterType.getClassLoader(),
+                    new Class<?>[]{filterType},
+                    (proxy, method, args) -> {
+                        if ("exposeToScripts".equals(method.getName())) {
+                            return Boolean.FALSE;
+                        }
+                        if ("toString".equals(method.getName())) {
+                            return "DenyAllClassFilter";
+                        }
+                        if ("hashCode".equals(method.getName())) {
+                            return System.identityHashCode(proxy);
+                        }
+                        if ("equals".equals(method.getName())) {
+                            return proxy == args[0];
+                        }
+                        return null;
+                    });
+            Object factory = factoryType.getDeclaredConstructor().newInstance();
+            Object engine = factoryType.getMethod("getScriptEngine", filterType).invoke(factory, denyAll);
+            if (!(engine instanceof ScriptEngine)) {
+                throw new IllegalStateException("Script engine unavailable");
+            }
+            return (ScriptEngine) engine;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            log.warn("Restricted script engine unavailable; refusing to evaluate script", e);
+            throw new IllegalStateException("Script engine unavailable");
+        }
     }
 
 
