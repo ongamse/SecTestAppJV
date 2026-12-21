@@ -10,7 +10,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.security.Principal;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
@@ -94,7 +97,7 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
 
         StringBuilder result = new StringBuilder();
         try {
@@ -114,6 +117,9 @@ public class SQLI {
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
+                if (!canAccess(request, res_name)) {
+                    continue;  // only the authenticated owner (or an admin) may read this row
+                }
                 String res_pwd = rs.getString("password");
                 String info = String.format("%s: %s\n", res_name, res_pwd);
                 result.append(info);
@@ -130,6 +136,41 @@ public class SQLI {
             logger.error(e.toString());
         }
         return result.toString();
+    }
+
+
+    /**
+     * Authorization check for user records looked up by a client-supplied reference.
+     * Access is granted only to the authenticated principal that owns the record
+     * (same username) or to a user in the ADMIN role. Unauthenticated callers get nothing.
+     */
+    static boolean canAccess(HttpServletRequest request, String ownerUsername) {
+        if (request == null || ownerUsername == null) {
+            return false;
+        }
+        Principal principal = request.getUserPrincipal();
+        if (principal == null || principal.getName() == null) {
+            return false;
+        }
+        return principal.getName().equals(ownerUsername) || request.isUserInRole("ADMIN");
+    }
+
+    /** Keep only the records the caller is authorized to see. */
+    private static List<User> authorized(HttpServletRequest request, List<User> users) {
+        List<User> allowed = new ArrayList<>();
+        if (users != null) {
+            for (User u : users) {
+                if (u != null && canAccess(request, u.getUsername())) {
+                    allowed.add(u);
+                }
+            }
+        }
+        return allowed;
+    }
+
+    /** Return the record only if the caller is authorized to see it, else null. */
+    private static User authorized(HttpServletRequest request, User u) {
+        return (u != null && canAccess(request, u.getUsername())) ? u : null;
     }
 
 
@@ -182,8 +223,8 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln01(username);
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorized(request, userMapper.findByUserNameVuln01(username));
     }
 
     /**
@@ -192,8 +233,8 @@ public class SQLI {
      * <p>select * from users where username like '%joychou' or '1'='1%' </p>
      */
     @GetMapping("/mybatis/vuln02")
-    public List<User> mybatisVuln02(@RequestParam("username") String username) {
-        return userMapper.findByUserNameVuln02(username);
+    public List<User> mybatisVuln02(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorized(request, userMapper.findByUserNameVuln02(username));
     }
 
     /**
@@ -233,8 +274,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec01?username=joychou">http://localhost:8080/sqli/mybatis/sec01?username=joychou</a>
      */
     @GetMapping("/mybatis/sec01")
-    public User mybatisSec01(@RequestParam("username") String username) {
-        return userMapper.findByUserName(username);
+    public User mybatisSec01(@RequestParam("username") String username, HttpServletRequest request) {
+        return authorized(request, userMapper.findByUserName(username));
     }
 
     /**
@@ -242,8 +283,8 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/mybatis/sec02?id=1">http://localhost:8080/sqli/mybatis/sec02?id=1</a>
      */
     @GetMapping("/mybatis/sec02")
-    public User mybatisSec02(@RequestParam("id") Integer id) {
-        return userMapper.findById(id);
+    public User mybatisSec02(@RequestParam("id") Integer id, HttpServletRequest request) {
+        return authorized(request, userMapper.findById(id));
     }
 
 
