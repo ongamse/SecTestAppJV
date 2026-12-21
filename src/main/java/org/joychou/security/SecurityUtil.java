@@ -22,6 +22,8 @@ public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
     private static final Pattern HOST_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$");
+    private static final Pattern CORS_ORIGIN_PATTERN =
+            Pattern.compile("^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$");
     private static final Set<String> ALLOWED_COMMANDS = new HashSet<>(
             Arrays.asList("whoami", "id", "date", "uname", "hostname", "pwd", "uptime", "ls"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
@@ -104,6 +106,22 @@ public class SecurityUtil {
             logger.error(e.toString());
             return null;
         }
+    }
+
+
+    /**
+     * Validate a CORS request Origin against the configured safe domains. The origin must be a bare
+     * http(s) origin (scheme://host[:port], no userinfo / path / query / control characters) and
+     * pass {@link #checkURL(String)} (exact host / sub-domain match, block list first).
+     *
+     * @param origin the value of the Origin request header
+     * @return the origin when it may be echoed in Access-Control-Allow-Origin, otherwise null
+     */
+    public static String checkCorsOrigin(String origin) {
+        if (origin == null || !CORS_ORIGIN_PATTERN.matcher(origin).matches()) {
+            return null;
+        }
+        return checkURL(origin);
     }
 
 

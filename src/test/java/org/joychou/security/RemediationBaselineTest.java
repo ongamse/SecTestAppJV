@@ -52,6 +52,18 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void checkCorsOriginRejectsUntrustedOrigins() {
+        assertNull(SecurityUtil.checkCorsOrigin(null));
+        assertNull(SecurityUtil.checkCorsOrigin("null"));
+        assertNull(SecurityUtil.checkCorsOrigin("*"));
+        assertNull(SecurityUtil.checkCorsOrigin("http://untrusted.example"));
+        assertNull(SecurityUtil.checkCorsOrigin("http://www.joychou.org@evil.example"));
+        assertNull(SecurityUtil.checkCorsOrigin("http://www.joychou.org/path"));
+        assertNull(SecurityUtil.checkCorsOrigin("http://www.joychou.org\r\nSet-Cookie: x=1"));
+        assertNull(SecurityUtil.checkCorsOrigin("http://aaajoychou.org"));
+    }
+
+    @Test
     public void hostFilterRejectsInjection() {
         assertNull(SecurityUtil.hostFilter("hacked by joychou;cat /etc/passwd"));
         assertNull(SecurityUtil.hostFilter("a.com|id"));
