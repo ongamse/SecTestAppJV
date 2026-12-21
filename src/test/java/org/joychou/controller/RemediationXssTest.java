@@ -48,10 +48,12 @@ public class RemediationXssTest {
     }
 
     @Test
-    public void ipHeaderIsHtmlEscaped() {
+    public void ipForwardingHeadersAreIgnored() {
         MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setRemoteAddr("10.1.2.3");
         req.addHeader("X-Real-IP", PAYLOAD);
-        assertEquals(ESCAPED, IPForge.proxy(req));
+        req.addHeader("X-Forwarded-For", "1.2.3.4");
+        assertEquals("10.1.2.3", IPForge.proxy(req));
         req = new MockHttpServletRequest();
         assertEquals("127.0.0.1", IPForge.proxy(req));
     }
