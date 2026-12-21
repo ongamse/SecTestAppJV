@@ -24,7 +24,12 @@ public class CommandInject {
     @GetMapping("/codeinject")
     public String codeInject(String filepath) throws IOException {
 
-        String[] cmdList = new String[]{"sh", "-c", "ls -la " + filepath};
+        // No shell: filepath is validated and passed as a single argv element.
+        String safePath = SecurityUtil.cmdFilter(filepath);
+        if (null == safePath) {
+            return "Bad boy. I got u.";
+        }
+        String[] cmdList = new String[]{"ls", "-la", "--", safePath};
         ProcessBuilder builder = new ProcessBuilder(cmdList);
         builder.redirectErrorStream(true);
         Process process = builder.start();
@@ -41,7 +46,12 @@ public class CommandInject {
 
         String host = request.getHeader("host");
         logger.info(host);
-        String[] cmdList = new String[]{"sh", "-c", "curl " + host};
+        // No shell: host is validated and passed as a single argv element.
+        String safeHost = SecurityUtil.hostFilter(host);
+        if (null == safeHost) {
+            return "Bad boy. I got u.";
+        }
+        String[] cmdList = new String[]{"curl", "--", safeHost};
         ProcessBuilder builder = new ProcessBuilder(cmdList);
         builder.redirectErrorStream(true);
         Process process = builder.start();

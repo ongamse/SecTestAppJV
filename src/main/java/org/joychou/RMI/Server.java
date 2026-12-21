@@ -15,6 +15,10 @@ public class Server implements Hello {
     public static void main(String args[]) {
 
         try {
+            // Reject deserialization of anything except plain strings by the registry and the DGC
+            // so crafted gadget payloads sent to port 1099 cannot execute code.
+            System.setProperty("sun.rmi.registry.registryFilter", "java.lang.String;java.rmi.**;!*");
+            System.setProperty("sun.rmi.transport.dgcFilter", "java.rmi.**;java.lang.Number;!*");
             Server obj = new Server();
             Hello stub = (Hello) UnicastRemoteObject.exportObject(obj, 0);
             LocateRegistry.createRegistry(1099);
