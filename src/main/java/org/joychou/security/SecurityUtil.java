@@ -398,6 +398,29 @@ public class SecurityUtil {
     }
 
 
+    /**
+     * Make an untrusted value safe to be written into an HTTP response header: every ISO control
+     * character (CR, LF, other C0 controls, DEL, C1 controls) is removed, so the value can never
+     * terminate the header line or inject new headers / a response body (CWE-113).
+     *
+     * @param value untrusted header value
+     * @return the value without control characters, or null if value is null
+     */
+    public static String cleanCRLF(String value) {
+        if (value == null) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (!Character.isISOControl(c) && c != 0x2028 && c != 0x2029) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+
     public static String cmdFilter(String input) {
         if (input == null || !FILTER_PATTERN.matcher(input).matches()) {
             return null;

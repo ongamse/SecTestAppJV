@@ -1,0 +1,106 @@
+package org.joychou.controller;
+
+import org.joychou.security.SecurityUtil;
+import org.junit.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+
+public class RemediationHeaderInjectionTest {
+
+    private static final String CRLF_PAYLOAD = "x\r\nSet-Cookie: pwn=1\r\n\r\n<script>alert(1)</script>";
+
+    private static void assertNoControlChars(String value) {
+        assertFalse(value, value.contains("\r"));
+        assertFalse(value, value.contains("\n"));
+    }
+
+    // ---- SecurityUtil.cleanCRLF ----
+
+    @Test
+    public void cleanCrlfRemovesControlCharacters() {
+        String out = SecurityUtil.cleanCRLF(CRLF_PAYLOAD);
+        assertNoControlChars(out);
+        assertEquals("xSet-Cookie: pwn=1<script>alert(1)</script>", out);
+        assertEquals("ab", SecurityUtil.cleanCRLF("a\u2028b"));
+        assertEquals("ab", SecurityUtil.cleanCRLF("a\u0000b"));
+    }
+
+    @Test
+    public void cleanCrlfKeepsLegitimateValues() {
+        assertEquals("http://test.joychou.org/a?b=c&d=e", SecurityUtil.cleanCRLF("http://test.joychou.org/a?b=c&d=e"));
+        assertEquals("a bc", SecurityUtil.cleanCRLF("a b\tc"));
+        assertNull(SecurityUtil.cleanCRLF(null));
+    }
+
+    // ---- Cors.vuls1 ----
+
+    @Test
+    public void corsOriginHeaderCannotCarryCrlf() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.addHeader("Origin", "http://a.com\r\nSet-Cookie: pwn=1");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new Cors().vuls1(req, resp);
+        assertNoControlChars(resp.getHeader("Access-Control-Allow-Origin"));
+        assertNull(resp.getHeader("Set-Cookie"));
+    }
+
+    @Test
+    public void corsOriginHeaderStillWorksForPlainOrigin() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.addHeader("Origin", "http://a.com");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new Cors().vuls1(req, resp);
+        assertEquals("http://a.com", resp.getHeader("Access-Control-Allow-Origin"));
+        assertEquals("true", resp.getHeader("Access-Control-Allow-Credentials"));
+    }
+
+    // ---- CRLFInjection ----
+
+    @Test
+    public void crlfControllerStripsCrlfFromHeaders() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setParameter("test1", CRLF_PAYLOAD);
+        req.setParameter("test2", CRLF_PAYLOAD);
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new CRLFInjection().crlf(req, resp);
+        assertNoControlChars(resp.getHeader("test1"));
+        assertNoControlChars(resp.getHeader("test2"));
+        assertNull(resp.getHeader("Set-Cookie: pwn"));
+    }
+
+    @Test
+    public void crlfControllerStillEchoesPlainValues() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setParameter("test1", "hello");
+        req.setParameter("test2", "world");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        new CRLFInjection().crlf(req, resp);
+        assertEquals("hello", resp.getHeader("test1"));
+        assertEquals("world", resp.getHeader("test2"));
+    }
+
+    // ---- URLRedirect.setHeader ----
+
+    @Test
+    public void redirectLocationHeaderCannotCarryCrlf() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setParameter("url", "http://a.com/\r\nSet-Cookie: pwn=1");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        URLRedirect.setHeader(req, resp);
+        assertNoControlChars(resp.getHeader("Location"));
+    }
+
+    @Test
+    public void redirectLocationHeaderStillRedirects() {
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setParameter("url", "http://www.baidu.com");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        URLRedirect.setHeader(req, resp);
+        assertEquals(301, resp.getStatus());
+        assertEquals("http://www.baidu.com", resp.getHeader("Location"));
+    }
+}
