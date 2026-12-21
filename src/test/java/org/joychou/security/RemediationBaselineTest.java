@@ -39,6 +39,19 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void safeRedirectUrlRejectsUntrustedTargets() {
+        assertNull(SecurityUtil.safeRedirectUrl(null));
+        assertNull(SecurityUtil.safeRedirectUrl("http://evil.example/"));
+        assertNull(SecurityUtil.safeRedirectUrl("//evil.example/"));
+        assertNull(SecurityUtil.safeRedirectUrl("/relative"));
+        assertNull(SecurityUtil.safeRedirectUrl("http://evil.com\\@www.joychou.org/a.html"));
+        assertNull(SecurityUtil.safeRedirectUrl("http://evil.com%5c@www.joychou.org/a.html"));
+        assertNull(SecurityUtil.safeRedirectUrl("http://www.joychou.org@evil.example/"));
+        assertNull(SecurityUtil.safeRedirectUrl("http://aaajoychou.org/"));
+        assertNull(SecurityUtil.safeRedirectUrl("http://www.joychou.org/\r\nSet-Cookie: x=1"));
+    }
+
+    @Test
     public void hostFilterRejectsInjection() {
         assertNull(SecurityUtil.hostFilter("hacked by joychou;cat /etc/passwd"));
         assertNull(SecurityUtil.hostFilter("a.com|id"));

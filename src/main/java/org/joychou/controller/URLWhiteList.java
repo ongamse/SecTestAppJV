@@ -114,10 +114,18 @@ public class URLWhiteList {
             return;
         }
 
+        // The redirect target must be strictly parsed (java.net.URI, no backslash / control chars)
+        // and match the configured safe domains, so the java.net.URL host-confusion bypass fails.
+        String safeUrl = SecurityUtil.safeRedirectUrl(url);
+        if (safeUrl == null) {
+            return;
+        }
+
         // endsWith .
+        String safeHost = SecurityUtil.gethost(safeUrl);
         for (String domain : domainwhitelist) {
-            if (host.endsWith("." + domain)) {
-                res.sendRedirect(url);
+            if (safeHost.endsWith("." + domain)) {
+                res.sendRedirect(safeUrl);
                 return;
             }
         }
