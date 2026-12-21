@@ -135,6 +135,37 @@ public class SecurityUtil {
 
 
     /**
+     * Validate the value of a request Origin header before it may be echoed in
+     * Access-Control-Allow-Origin (CWE-352 / CWE-942). Only a strict web origin
+     * (<code>http(s)://host[:port]</code>: no user info, path, query or fragment, no control
+     * characters) whose host passes {@link #checkURL(String)} (safe domain allowlist / block list)
+     * is accepted.
+     *
+     * @param origin untrusted Origin header value
+     * @return the origin if it is allowed to be reflected, otherwise null (callers must not send CORS headers)
+     */
+    public static String checkCorsOrigin(String origin) {
+        if (origin == null || origin.isEmpty() || hasRedirectUnsafeChars(origin) || !isHttp(origin)) {
+            return null;
+        }
+        try {
+            URI uri = new URI(origin);
+            if (uri.getHost() == null || uri.getHost().isEmpty() || uri.getRawUserInfo() != null
+                    || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+                return null;
+            }
+            String path = uri.getRawPath();
+            if (path != null && !path.isEmpty()) {
+                return null;
+            }
+        } catch (URISyntaxException e) {
+            return null;
+        }
+        return checkURL(origin);
+    }
+
+
+    /**
      * Validate an untrusted redirect target (CWE-601). Accepted: a same-site absolute path
      * ("/a/b?c=d", never "//host" or "/\host") or an http(s) url whose host passes
      * {@link #checkURL(String)} (safe domain allowlist / block list). Control characters and

@@ -46,21 +46,31 @@ public class RemediationHeaderInjectionTest {
     @Test
     public void corsOriginHeaderCannotCarryCrlf() {
         MockHttpServletRequest req = new MockHttpServletRequest();
-        req.addHeader("Origin", "http://a.com\r\nSet-Cookie: pwn=1");
+        req.addHeader("Origin", "http://a.joychou.org\r\nSet-Cookie: pwn=1");
         MockHttpServletResponse resp = new MockHttpServletResponse();
         new Cors().vuls1(req, resp);
-        assertNoControlChars(resp.getHeader("Access-Control-Allow-Origin"));
+        // the origin is rejected (fail closed): no CORS header and no injected header
+        assertNull(resp.getHeader("Access-Control-Allow-Origin"));
         assertNull(resp.getHeader("Set-Cookie"));
     }
 
     @Test
     public void corsOriginHeaderStillWorksForPlainOrigin() {
-        MockHttpServletRequest req = new MockHttpServletRequest();
-        req.addHeader("Origin", "http://a.com");
-        MockHttpServletResponse resp = new MockHttpServletResponse();
-        new Cors().vuls1(req, resp);
-        assertEquals("http://a.com", resp.getHeader("Access-Control-Allow-Origin"));
-        assertEquals("true", resp.getHeader("Access-Control-Allow-Credentials"));
+        Object oldSafe = ReflectionTestUtils.getField(WebConfig.class, "safeDomains");
+        Object oldBlock = ReflectionTestUtils.getField(WebConfig.class, "blockDomains");
+        ReflectionTestUtils.setField(WebConfig.class, "safeDomains", new ArrayList<>(Arrays.asList("joychou.org")));
+        ReflectionTestUtils.setField(WebConfig.class, "blockDomains", new ArrayList<String>());
+        try {
+            MockHttpServletRequest req = new MockHttpServletRequest();
+            req.addHeader("Origin", "http://a.joychou.org");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            new Cors().vuls1(req, resp);
+            assertEquals("http://a.joychou.org", resp.getHeader("Access-Control-Allow-Origin"));
+            assertEquals("true", resp.getHeader("Access-Control-Allow-Credentials"));
+        } finally {
+            ReflectionTestUtils.setField(WebConfig.class, "safeDomains", oldSafe);
+            ReflectionTestUtils.setField(WebConfig.class, "blockDomains", oldBlock);
+        }
     }
 
     // ---- CRLFInjection ----
