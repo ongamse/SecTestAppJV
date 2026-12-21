@@ -199,6 +199,21 @@ public class SecurityUtil {
     }
 
 
+    /**
+     * Remove CR and LF characters so a value can be placed in an HTTP header
+     * without allowing header injection / response splitting (CWE-113).
+     *
+     * @param value untrusted header value
+     * @return the value without CR/LF; null stays null
+     */
+    public static String cleanCRLF(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replace("\r", "").replace("\n", "");
+    }
+
+
     public static String cmdFilter(String input) {
         if (!FILTER_PATTERN.matcher(input).matches()) {
             return null;
