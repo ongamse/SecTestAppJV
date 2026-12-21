@@ -39,6 +39,8 @@ public class RemediationCorsTest {
 
     private static MockHttpServletRequest req(String origin) {
         MockHttpServletRequest req = new MockHttpServletRequest();
+        // the real endpoint is behind Spring Security, so an authenticated principal is always present
+        req.setUserPrincipal(() -> "tester");
         if (origin != null) {
             req.addHeader("Origin", origin);
         }
