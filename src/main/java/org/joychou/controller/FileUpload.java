@@ -15,7 +15,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.UUID;
 
 import org.joychou.security.SecurityUtil;
@@ -58,12 +57,17 @@ public class FileUpload {
 
         try {
             // Get the file and save it somewhere
+            String safeName = SecurityUtil.safeBaseName(file.getOriginalFilename());
+            if (safeName == null) {
+                redirectAttributes.addFlashAttribute("message", "Illegal file name");
+                return "redirect:/file/status";
+            }
             byte[] bytes = file.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + file.getOriginalFilename());
+            Path path = SecurityUtil.resolveInBaseDir(UPLOADED_FOLDER, safeName);
             Files.write(path, bytes);
 
             redirectAttributes.addFlashAttribute("message",
-                    "You successfully uploaded '" + UPLOADED_FOLDER + file.getOriginalFilename() + "'");
+                    "You successfully uploaded '" + UPLOADED_FOLDER + safeName + "'");
 
         } catch (IOException e) {
             redirectAttributes.addFlashAttribute("message", "upload failed");
@@ -86,10 +90,15 @@ public class FileUpload {
             return "Please select a file to upload";
         }
 
-        String fileName = multifile.getOriginalFilename();
+        // Drop any directory part of the client supplied name (path traversal).
+        String fileName = SecurityUtil.safeBaseName(multifile.getOriginalFilename());
+        if (fileName == null || fileName.lastIndexOf('.') < 0) {
+            logger.error("[-] Illegal file name");
+            return "Upload failed. Illeagl picture.";
+        }
         String Suffix = fileName.substring(fileName.lastIndexOf(".")); // 获取文件后缀名
         String mimeType = multifile.getContentType(); // 获取MIME类型
-        String filePath = UPLOADED_FOLDER + fileName;
+        String filePath = SecurityUtil.resolveInBaseDir(UPLOADED_FOLDER, fileName).toString();
         File excelFile = convert(multifile);
 
 
@@ -141,7 +150,7 @@ public class FileUpload {
         try {
             // Get the file and save it somewhere
             byte[] bytes = multifile.getBytes();
-            Path path = Paths.get(UPLOADED_FOLDER + multifile.getOriginalFilename());
+            Path path = SecurityUtil.resolveInBaseDir(UPLOADED_FOLDER, fileName);
             Files.write(path, bytes);
         } catch (IOException e) {
             logger.error(e.toString());
@@ -155,7 +164,14 @@ public class FileUpload {
     }
 
     private void deleteFile(String filePath) {
-        File delFile = new File(filePath);
+        File delFile;
+        try {
+            // Only files inside the upload folder may be deleted.
+            delFile = SecurityUtil.resolveInBaseDir(UPLOADED_FOLDER, relativeToUploadFolder(filePath)).toFile();
+        } catch (IOException e) {
+            logger.info(filePath + " delete failed!");
+            return;
+        }
         if(delFile.isFile() && delFile.exists()) {
             if (delFile.delete()) {
                 logger.info("[+] " + filePath + " delete successfully!");
@@ -166,18 +182,34 @@ public class FileUpload {
     }
 
     /**
+     * Strip the upload folder prefix so the remainder can be resolved (and contained) again.
+     * Paths that do not start with the upload folder are returned unchanged, so that
+     * resolveInBaseDir rejects absolute paths outside of it.
+     */
+    private static String relativeToUploadFolder(String filePath) {
+        if (filePath != null && filePath.startsWith(UPLOADED_FOLDER)) {
+            return filePath.substring(UPLOADED_FOLDER.length());
+        }
+        return filePath;
+    }
+
+    /**
      * 为了使用ImageIO.read()
      *
      * 不建议使用transferTo，因为原始的MultipartFile会被覆盖
      * https://stackoverflow.com/questions/24339990/how-to-convert-a-multipart-file-to-file
      */
     private File convert(MultipartFile multiFile) throws Exception {
-        String fileName = multiFile.getOriginalFilename();
+        String fileName = SecurityUtil.safeBaseName(multiFile.getOriginalFilename());
+        if (fileName == null || fileName.lastIndexOf('.') < 0) {
+            return null;
+        }
         String suffix = fileName.substring(fileName.lastIndexOf("."));
         UUID uuid = Generators.timeBasedGenerator().generate();
-        randomFilePath = UPLOADED_FOLDER + uuid + suffix;
         // 随机生成一个同后缀名的文件
-        File convFile = new File(randomFilePath);
+        Path convPath = SecurityUtil.resolveInBaseDir(UPLOADED_FOLDER, uuid + suffix);
+        randomFilePath = convPath.toString();
+        File convFile = convPath.toFile();
         boolean ret = convFile.createNewFile();
         if (!ret) {
             return null;

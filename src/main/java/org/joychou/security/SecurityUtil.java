@@ -11,6 +11,10 @@ import java.io.UnsupportedEncodingException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.regex.Pattern;
 
@@ -196,6 +200,61 @@ public class SecurityUtil {
         }
 
         return filepath;
+    }
+
+
+    /**
+     * Resolve an untrusted relative path against a base directory and make sure the result
+     * stays inside that directory (rejects "..", absolute paths, NUL bytes and symlink escapes).
+     *
+     * @param baseDir  trusted base directory
+     * @param userPath untrusted path, relative to baseDir
+     * @return normalized absolute path that is contained in baseDir
+     * @throws IOException if the path is empty, malformed or escapes baseDir
+     */
+    public static Path resolveInBaseDir(String baseDir, String userPath) throws IOException {
+        if (userPath == null || userPath.isEmpty() || userPath.indexOf('\0') != -1) {
+            throw new IOException("Illegal file path");
+        }
+        try {
+            Path base = Paths.get(baseDir).toAbsolutePath().normalize();
+            Path candidate = base.resolve(userPath).normalize();
+            if (!candidate.startsWith(base) || candidate.equals(base)) {
+                throw new IOException("Illegal file path");
+            }
+            if (Files.exists(candidate)) {
+                // resolve symlinks so a link inside baseDir cannot point outside of it
+                Path realBase = base.toRealPath();
+                Path real = candidate.toRealPath();
+                if (!real.startsWith(realBase)) {
+                    throw new IOException("Illegal file path");
+                }
+                return real;
+            }
+            return candidate;
+        } catch (InvalidPathException e) {
+            throw new IOException("Illegal file path", e);
+        }
+    }
+
+
+    /**
+     * Reduce an untrusted (uploaded) file name to a safe base name: any directory part
+     * (both "/" and "\\") is dropped.
+     *
+     * @param originalName name supplied by the client
+     * @return the base name, or null if nothing safe is left
+     */
+    public static String safeBaseName(String originalName) {
+        if (originalName == null || originalName.indexOf('\0') != -1) {
+            return null;
+        }
+        int idx = Math.max(originalName.lastIndexOf('/'), originalName.lastIndexOf('\\'));
+        String name = originalName.substring(idx + 1);
+        if (name.isEmpty() || name.equals(".") || name.equals("..")) {
+            return null;
+        }
+        return name;
     }
 
 
