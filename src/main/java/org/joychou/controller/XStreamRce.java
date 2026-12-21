@@ -4,6 +4,7 @@ import com.thoughtworks.xstream.XStream;
 import com.thoughtworks.xstream.io.xml.DomDriver;
 import org.joychou.dao.User;
 import org.joychou.util.WebUtils;
+import org.joychou.util.XmlUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,6 +24,7 @@ public class XStreamRce {
     @PostMapping("/xstream")
     public String parseXml(HttpServletRequest request) throws Exception {
         String xml = WebUtils.getRequestBody(request);
+        XmlUtils.parseSecure(xml);  // reject DOCTYPE / external entities (XXE) before XStream parses the text
         XStream xstream = new XStream(new DomDriver());
         xstream.fromXML(xml);
         return "xstream";
