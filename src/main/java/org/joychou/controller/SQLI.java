@@ -7,9 +7,12 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.security.Principal;
 import java.sql.*;
 import java.util.Arrays;
 import java.util.Collections;
@@ -50,6 +53,33 @@ public class SQLI {
 
     @Resource
     private UserMapper userMapper;
+
+    /**
+     * Authorize access to the record(s) of {@code username}: the caller must be that
+     * authenticated user, or an administrator. Fails closed (no principal, no match).
+     */
+    static void requireSelfOrAdmin(HttpServletRequest request, String username) {
+        Principal principal = request == null ? null : request.getUserPrincipal();
+        if (principal == null || principal.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        if (request.isUserInRole("ADMIN")) {
+            return;
+        }
+        if (username == null || !principal.getName().equals(username)) {
+            throw new AccessDeniedException("Not allowed to access this user");
+        }
+    }
+
+    /**
+     * Authorize access to listings that cover all users: administrators only.
+     */
+    static void requireAdmin(HttpServletRequest request) {
+        Principal principal = request == null ? null : request.getUserPrincipal();
+        if (principal == null || !request.isUserInRole("ADMIN")) {
+            throw new AccessDeniedException("Administrator role required");
+        }
+    }
 
 
     /**
@@ -102,8 +132,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
 
+        requireSelfOrAdmin(request, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -146,8 +177,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a">http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a</a>
      */
     @RequestMapping("/jdbc/ps/vuln")
-    public String jdbc_ps_vuln(@RequestParam("username") String username) {
+    public String jdbc_ps_vuln(@RequestParam("username") String username, HttpServletRequest request) {
 
+        requireSelfOrAdmin(request, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -190,7 +222,8 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        requireSelfOrAdmin(request, username);
         return userMapper.findByUserNameVuln01(username);
     }
 
@@ -210,7 +243,8 @@ public class SQLI {
      * <p> select * from users order by id desc-- asc</p>
      */
     @GetMapping("/mybatis/orderby/vuln03")
-    public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
+    public List<User> mybatisVuln03(@RequestParam("sort") String sort, HttpServletRequest request) {
+        requireAdmin(request);
         // ORDER BY cannot use bound parameters, so only allowlisted column names reach the mapper.
         String column = toSortColumn(sort);
         if (column == null) {
