@@ -1,6 +1,7 @@
 package org.joychou.security.ssrf;
 
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
@@ -66,7 +67,7 @@ public class SSRFChecker {
         try {
             do {
                 // 判断当前请求的URL是否是内网ip
-                if (isInternalIpByUrl(finalUrl)) {
+                if (!isSafeUrl(finalUrl)) {
                     logger.error("[-] SSRF check failed. Dangerous url: " + finalUrl);
                     return false;  // 内网ip直接return，非内网ip继续判断是否有重定向
                 }
@@ -117,6 +118,45 @@ public class SSRFChecker {
         }
 
         return isInternalIp(ip);
+    }
+
+
+    /**
+     * Check whether a url is a safe outbound destination: the scheme must be http or https,
+     * the host must be present, and every address the host resolves to must not be a
+     * loopback / link-local (cloud metadata) / site-local / wildcard / multicast address or
+     * be in the configured internal subnets. Call it for every hop when following redirects.
+     *
+     * @param url url to check
+     * @return true if the url may be requested, false otherwise (fail closed)
+     */
+    public static boolean isSafeUrl(String url) {
+        if (null == url || !SecurityUtil.isHttp(url)) {
+            return false;
+        }
+        try {
+            String host = url2host(url);
+            if (null == host || host.isEmpty()) {
+                return false;
+            }
+            if (isInternalIpByUrl(url)) {
+                return false;
+            }
+            for (InetAddress addr : InetAddress.getAllByName(host)) {
+                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+                    logger.error("[-] SSRF check failed. Internal IP: " + addr.getHostAddress());
+                    return false;
+                }
+                if (addr instanceof Inet4Address && isInternalIp(addr.getHostAddress())) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception e) {
+            logger.error("isSafeUrl exception " + e.getMessage());
+            return false;
+        }
     }
 
 
@@ -290,11 +330,11 @@ public class SSRFChecker {
     private static String url2host(String url) {
         try {
             // use URI instead of URL
-            URI u = new URI(url);
-            if (SecurityUtil.isHttp(url)) {
-                return u.getHost();
+            if (!SecurityUtil.isHttp(url)) {
+                return "";
             }
-            return "";
+            URI u = new URI(url);
+            return u.getHost();
         } catch (Exception e) {
             return "";
         }

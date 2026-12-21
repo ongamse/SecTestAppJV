@@ -32,6 +32,21 @@ public class WebUtils {
     }
 
 
+    /**
+     * Remove CR, LF and every other control character from a value that is going to be
+     * placed in an HTTP response header, so that it cannot split the response.
+     *
+     * @param value untrusted header value
+     * @return the value without control characters, or null when value is null
+     */
+    public static String sanitizeHeaderValue(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.replaceAll("[\\p{Cntrl}\\u0085\\u2028\\u2029]", "");
+    }
+
+
     public static String getFileExtension(String fullName) {
         Preconditions.checkNotNull(fullName);
         String fileName = (new File(fullName)).getName();

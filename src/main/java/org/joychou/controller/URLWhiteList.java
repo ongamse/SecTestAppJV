@@ -2,6 +2,7 @@ package org.joychou.controller;
 
 
 import org.joychou.security.SecurityUtil;
+import org.joychou.security.ssrf.SSRFChecker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
@@ -108,10 +109,24 @@ public class URLWhiteList {
         String host = u.getHost();
         logger.info("host:  " + host);
 
+        // The redirect target must also be a safe (non internal) destination.
+        if (!SSRFChecker.isSafeUrl(url)) {
+            return;
+        }
+
+        // The redirect target must be strictly parsed (java.net.URI, no backslash / control chars)
+        // and match the configured safe domains, so the java.net.URL host-confusion bypass fails.
+        String safeUrl = SecurityUtil.safeRedirectUrl(url);
+        if (safeUrl == null) {
+            return;
+        }
+
         // endsWith .
+        String safeHost = SecurityUtil.gethost(safeUrl);
         for (String domain : domainwhitelist) {
-            if (host.endsWith("." + domain)) {
-                res.sendRedirect(url);
+            if (safeHost.endsWith("." + domain)) {
+                res.sendRedirect(safeUrl);
+                return;
             }
         }
 

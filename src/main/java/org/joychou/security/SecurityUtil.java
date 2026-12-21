@@ -12,12 +12,20 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final Pattern HOST_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$");
+    private static final Pattern CORS_ORIGIN_PATTERN =
+            Pattern.compile("^https?://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$");
+    private static final Set<String> ALLOWED_COMMANDS = new HashSet<>(
+            Arrays.asList("whoami", "id", "date", "uname", "hostname", "pwd", "uptime", "ls"));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -96,6 +104,50 @@ public class SecurityUtil {
             return null;
         } catch (NullPointerException e) {
             logger.error(e.toString());
+            return null;
+        }
+    }
+
+
+    /**
+     * Validate a CORS request Origin against the configured safe domains. The origin must be a bare
+     * http(s) origin (scheme://host[:port], no userinfo / path / query / control characters) and
+     * pass {@link #checkURL(String)} (exact host / sub-domain match, block list first).
+     *
+     * @param origin the value of the Origin request header
+     * @return the origin when it may be echoed in Access-Control-Allow-Origin, otherwise null
+     */
+    public static String checkCorsOrigin(String origin) {
+        if (origin == null || !CORS_ORIGIN_PATTERN.matcher(origin).matches()) {
+            return null;
+        }
+        return checkURL(origin);
+    }
+
+
+    /**
+     * Validate a user supplied redirect target. The url must be an absolute http(s) url without
+     * control characters or backslashes (browsers treat a backslash like a slash, which
+     * allows host confusion), parse as a {@link URI} with a host and pass {@link #checkURL(String)}
+     * (exact host / sub-domain match against the configured safe domains).
+     *
+     * @param url the redirect target
+     * @return the normalized (ASCII) redirect url, or null when the target is not allowed
+     */
+    public static String safeRedirectUrl(String url) {
+        if (url == null || url.indexOf('\\') != -1 || url.matches("(?s).*[\\p{Cntrl}\\u0085\\u2028\\u2029\\s].*")) {
+            return null;
+        }
+        if (checkURL(url) == null) {
+            return null;
+        }
+        try {
+            URI uri = new URI(url);
+            if (uri.getHost() == null || uri.getUserInfo() != null) {
+                return null;
+            }
+            return uri.toASCIIString();
+        } catch (URISyntaxException e) {
             return null;
         }
     }
@@ -200,11 +252,50 @@ public class SecurityUtil {
 
 
     public static String cmdFilter(String input) {
-        if (!FILTER_PATTERN.matcher(input).matches()) {
+        if (null == input || !FILTER_PATTERN.matcher(input).matches()) {
             return null;
         }
 
         return input;
+    }
+
+
+    /**
+     * Parse a command line into an argv array (to be run without a shell).
+     * The executable must be in the allowlist and every argument must only
+     * contain <code>a-zA-Z0-9_/.-</code> characters.
+     *
+     * @param cmd command line, e.g. "ls -la /tmp"
+     * @return argv array, or null if the command is not allowed
+     */
+    public static String[] cmdArgv(String cmd) {
+        if (null == cmd || cmd.trim().isEmpty()) {
+            return null;
+        }
+        String[] argv = cmd.trim().split("\\s+");
+        if (!ALLOWED_COMMANDS.contains(argv[0])) {
+            return null;
+        }
+        for (int i = 1; i < argv.length; i++) {
+            if (!FILTER_PATTERN.matcher(argv[i]).matches()) {
+                return null;
+            }
+        }
+        return argv;
+    }
+
+
+    /**
+     * Check a host[:port] value (e.g. Host header) so it is safe to pass as a command argument.
+     *
+     * @param host host or host:port
+     * @return host if valid, otherwise null
+     */
+    public static String hostFilter(String host) {
+        if (null == host || !HOST_PATTERN.matcher(host).matches()) {
+            return null;
+        }
+        return host;
     }
 
 
