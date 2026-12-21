@@ -16,24 +16,31 @@ public class SSTI {
 
     /**
      * SSTI of Java velocity. The latest Velocity version still has this problem.
-     * Fix method: Avoid to use Velocity.evaluate method.
-     * <p>
-     * http://localhost:8080/ssti/velocity?template=%23set($e=%22e%22);$e.getClass().forName(%22java.lang.Runtime%22).getMethod(%22getRuntime%22,null).invoke(null,null).exec(%22open%20-a%20Calculator%22)
-     * Open a calculator in MacOS.
+     * Fix: the template source is a fixed constant; the user supplied value is only
+     * passed as a context variable and is never parsed as Velocity template code.
      *
-     * @param template exp
+     * @param template user supplied value (treated as data)
      */
     @GetMapping("/velocity")
     public void velocity(String template) {
+        render(template);
+    }
+
+    static final String FIXED_TEMPLATE =
+            "input: $userInput, author: $author, address: $address, phone: $phone";
+
+    static String render(String userInput) {
         Velocity.init();
 
         VelocityContext context = new VelocityContext();
 
+        context.put("userInput", userInput == null ? "" : userInput);
         context.put("author", "Elliot A.");
         context.put("address", "217 E Broadway");
         context.put("phone", "555-1337");
 
         StringWriter swOut = new StringWriter();
-        Velocity.evaluate(context, swOut, "test", template);
+        Velocity.evaluate(context, swOut, "test", FIXED_TEMPLATE);
+        return swOut.toString();
     }
 }
