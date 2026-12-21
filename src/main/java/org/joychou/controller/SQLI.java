@@ -7,11 +7,19 @@ import org.joychou.security.SecurityUtil;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import javax.servlet.http.HttpServletRequest;
+import java.security.Principal;
 import java.sql.*;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 
 /**
@@ -30,6 +38,10 @@ public class SQLI {
     // com.mysql.jdbc.Driver is deprecated. Change to com.mysql.cj.jdbc.Driver.
     private static final String driver = "com.mysql.cj.jdbc.Driver";
 
+    // Columns that may be used in ORDER BY.
+    private static final Set<String> SORTABLE_COLUMNS =
+            Collections.unmodifiableSet(new HashSet<>(Arrays.asList("id", "username")));
+
     @Value("${spring.datasource.url}")
     private String url;
 
@@ -41,6 +53,33 @@ public class SQLI {
 
     @Resource
     private UserMapper userMapper;
+
+    /**
+     * Authorize access to the record(s) of {@code username}: the caller must be that
+     * authenticated user, or an administrator. Fails closed (no principal, no match).
+     */
+    static void requireSelfOrAdmin(HttpServletRequest request, String username) {
+        Principal principal = request == null ? null : request.getUserPrincipal();
+        if (principal == null || principal.getName() == null) {
+            throw new AccessDeniedException("Authentication required");
+        }
+        if (request.isUserInRole("ADMIN")) {
+            return;
+        }
+        if (username == null || !principal.getName().equals(username)) {
+            throw new AccessDeniedException("Not allowed to access this user");
+        }
+    }
+
+    /**
+     * Authorize access to listings that cover all users: administrators only.
+     */
+    static void requireAdmin(HttpServletRequest request) {
+        Principal principal = request == null ? null : request.getUserPrincipal();
+        if (principal == null || !request.isUserInRole("ADMIN")) {
+            throw new AccessDeniedException("Administrator role required");
+        }
+    }
 
 
     /**
@@ -60,11 +99,12 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connect to database successfully.");
 
-            // sqli vuln code
-            Statement statement = con.createStatement();
-            String sql = "select * from users where username = '" + username + "'";
+            // bind the user input instead of concatenating it into the sql
+            String sql = "select * from users where username = ?";
+            PreparedStatement statement = con.prepareStatement(sql);
+            statement.setString(1, username);
             logger.info(sql);
-            ResultSet rs = statement.executeQuery(sql);
+            ResultSet rs = statement.executeQuery();
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
@@ -92,8 +132,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/sec?username=joychou">http://localhost:8080/sqli/jdbc/sec?username=joychou</a>
      */
     @RequestMapping("/jdbc/sec")
-    public String jdbc_sqli_sec(@RequestParam("username") String username) {
+    public String jdbc_sqli_sec(@RequestParam("username") String username, HttpServletRequest request) {
 
+        requireSelfOrAdmin(request, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -136,8 +177,9 @@ public class SQLI {
      * <a href="http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a">http://localhost:8080/sqli/jdbc/ps/vuln?username=joychou' or 'a'='a</a>
      */
     @RequestMapping("/jdbc/ps/vuln")
-    public String jdbc_ps_vuln(@RequestParam("username") String username) {
+    public String jdbc_ps_vuln(@RequestParam("username") String username, HttpServletRequest request) {
 
+        requireSelfOrAdmin(request, username);
         StringBuilder result = new StringBuilder();
         try {
             Class.forName(driver);
@@ -146,8 +188,9 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connecting to Database successfully.");
 
-            String sql = "select * from users where username = '" + username + "'";
+            String sql = "select * from users where username = ?";
             PreparedStatement st = con.prepareStatement(sql);
+            st.setString(1, username);
 
             logger.info(st.toString());
             ResultSet rs = st.executeQuery();
@@ -179,7 +222,8 @@ public class SQLI {
      * <p>select * from users where username = 'joychou' or '1'='1' </p>
      */
     @GetMapping("/mybatis/vuln01")
-    public List<User> mybatisVuln01(@RequestParam("username") String username) {
+    public List<User> mybatisVuln01(@RequestParam("username") String username, HttpServletRequest request) {
+        requireSelfOrAdmin(request, username);
         return userMapper.findByUserNameVuln01(username);
     }
 
@@ -199,8 +243,27 @@ public class SQLI {
      * <p> select * from users order by id desc-- asc</p>
      */
     @GetMapping("/mybatis/orderby/vuln03")
-    public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
-        return userMapper.findByUserNameVuln03(sort);
+    public List<User> mybatisVuln03(@RequestParam("sort") String sort, HttpServletRequest request) {
+        requireAdmin(request);
+        // ORDER BY cannot use bound parameters, so only allowlisted column names reach the mapper.
+        String column = toSortColumn(sort);
+        if (column == null) {
+            return Collections.emptyList();
+        }
+        return userMapper.findByUserNameVuln03(column);
+    }
+
+    /**
+     * Map a user supplied sort key to an allowlisted column name.
+     *
+     * @return the column name, or null when the key is not allowlisted
+     */
+    static String toSortColumn(String sort) {
+        if (sort == null) {
+            return null;
+        }
+        String key = sort.trim().toLowerCase(Locale.ROOT);
+        return SORTABLE_COLUMNS.contains(key) ? key : null;
     }
 
 

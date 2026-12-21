@@ -11,6 +11,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 @RestController
@@ -35,14 +36,23 @@ public class PathTraversal {
         return getImgBase64(filepath);
     }
 
-    private String getImgBase64(String imgFile) throws IOException {
+    String getImgBase64(String imgFile) throws IOException {
 
-        logger.info("Working directory: " + System.getProperty("user.dir"));
+        String baseDir = System.getProperty("user.dir");
+        logger.info("Working directory: " + baseDir);
         logger.info("File path: " + imgFile);
 
-        File f = new File(imgFile);
+        // Only files located inside the working directory may be read.
+        Path safePath;
+        try {
+            safePath = SecurityUtil.resolveInBaseDir(baseDir, imgFile);
+        } catch (IOException e) {
+            return "Bad boy. Illegal file path.";
+        }
+
+        File f = safePath.toFile();
         if (f.exists() && !f.isDirectory()) {
-            byte[] data = Files.readAllBytes(Paths.get(imgFile));
+            byte[] data = Files.readAllBytes(safePath);
             return new String(Base64.encodeBase64(data));
         } else {
             return "File doesn't exist or is not a file.";

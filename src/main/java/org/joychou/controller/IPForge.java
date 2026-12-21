@@ -1,11 +1,15 @@
 package org.joychou.controller;
 
 import org.apache.commons.lang.StringUtils;
+import org.joychou.util.WebUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Java get real ip. More details: https://joychou.org/web/how-to-get-real-ip.html
@@ -31,16 +35,56 @@ public class IPForge {
     @RequestMapping("/proxy")
     @ResponseBody
     public static String proxy(HttpServletRequest request) {
-        String ip = request.getHeader("X-Real-IP");
+        String ip = resolveClientIp(request);
         if (StringUtils.isNotBlank(ip)) {
-            return ip;
-        } else {
-            String remoteAddr = request.getRemoteAddr();
-            if (StringUtils.isNotBlank(remoteAddr)) {
-                return remoteAddr;
-            }
+            // encode before it is written into the response body
+            return WebUtils.htmlEscape(ip);
         }
         return "";
+    }
+
+    /**
+     * Name of the system property / environment variable listing the trusted reverse proxies
+     * (comma separated exact peer IPs). Fail closed: when unset, no proxy is trusted.
+     */
+    static final String TRUSTED_PROXIES_PROP = "joychou.trusted.proxies";
+    static final String TRUSTED_PROXIES_ENV = "JOYCHOU_TRUSTED_PROXIES";
+
+    private static final Pattern IP_LITERAL = Pattern.compile("^[0-9A-Fa-f:.]{2,45}$");
+
+    private static Set<String> trustedProxies() {
+        String cfg = System.getProperty(TRUSTED_PROXIES_PROP);
+        if (StringUtils.isBlank(cfg)) {
+            cfg = System.getenv(TRUSTED_PROXIES_ENV);
+        }
+        Set<String> trusted = new HashSet<String>();
+        if (StringUtils.isNotBlank(cfg)) {
+            for (String p : cfg.split(",")) {
+                if (StringUtils.isNotBlank(p)) {
+                    trusted.add(p.trim());
+                }
+            }
+        }
+        return trusted;
+    }
+
+    /**
+     * The client-supplied X-Real-IP header is only honored when the direct peer
+     * (getRemoteAddr) is a configured trusted proxy, and only if it is a well-formed IP literal.
+     * Otherwise the TCP peer address is used.
+     */
+    private static String resolveClientIp(HttpServletRequest request) {
+        String remoteAddr = request.getRemoteAddr();
+        if (remoteAddr != null && trustedProxies().contains(remoteAddr)) {
+            String header = request.getHeader("X-Real-IP");
+            if (header != null) {
+                header = header.trim();
+                if (IP_LITERAL.matcher(header).matches()) {
+                    return header;
+                }
+            }
+        }
+        return remoteAddr;
     }
 
 
