@@ -111,7 +111,12 @@ public class URLWhiteList {
         // endsWith .
         for (String domain : domainwhitelist) {
             if (host.endsWith("." + domain)) {
-                res.sendRedirect(url);
+                // Also require the url to pass the shared redirect allowlist before redirecting.
+                String safeUrl = SecurityUtil.checkRedirectURL(url);
+                if (safeUrl != null) {
+                    res.sendRedirect(safeUrl);
+                }
+                return;
             }
         }
 
