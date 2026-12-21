@@ -53,10 +53,22 @@
             success: function (r) {
                 if (r.code == "0") {
                     // alert(r.message);
-                    if (r.redirectUrl == '') {
+                    // only navigate to same-origin http(s) urls (blocks javascript:/data: urls)
+                    var target = null;
+                    if (r.redirectUrl) {
+                        try {
+                            var u = new URL(r.redirectUrl, location.href);
+                            if ((u.protocol === "http:" || u.protocol === "https:") && u.origin === location.origin) {
+                                target = u.href;
+                            }
+                        } catch (e) {
+                            target = null;
+                        }
+                    }
+                    if (target === null) {
                         location.href = ctx + "index";
                     } else {
-                        location.href = r.redirectUrl;
+                        location.href = target;
                     }
                 } else {
                     alert(r.message);

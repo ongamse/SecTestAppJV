@@ -131,11 +131,15 @@ public class Jsonp {
 
         String callback = request.getParameter("fastjsonpCallback");
         if (StringUtils.isNotBlank(callback)) {
+            // the callback is written verbatim into a script response: allow identifiers only
+            if (!WebUtils.isValidJsonpCallback(callback)) {
+                return "error";
+            }
             JSONPObject jsonpObj = new JSONPObject(callback);
             jsonpObj.addParameter(csrfToken);
             return jsonpObj.toString();
         } else {
-            return csrfToken.toString();
+            return WebUtils.htmlEscape(csrfToken.toString());
         }
     }
 

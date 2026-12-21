@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 
 import org.joychou.security.SecurityUtil;
+import org.joychou.util.WebUtils;
 
 
 /**
@@ -160,7 +161,7 @@ public class FileUpload {
 
         logger.info("[+] Safe file. Suffix: {}, MIME: {}", Suffix, mimeType);
         logger.info("[+] Successfully uploaded {}", filePath);
-        return String.format("You successfully uploaded '%s'", filePath);
+        return String.format("You successfully uploaded '%s'", WebUtils.htmlEscape(filePath));
     }
 
     private void deleteFile(String filePath) {

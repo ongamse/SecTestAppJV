@@ -1,6 +1,7 @@
 package org.joychou.controller;
 
 import org.joychou.security.SecurityUtil;
+import org.joychou.util.WebUtils;
 import org.springframework.expression.ExpressionParser;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,7 +27,7 @@ public class SpEL {
     public String rce(String expression) {
         ExpressionParser parser = new SpelExpressionParser();
         // restricted context: no T(..), constructors, methods, properties or beans
-        return parser.parseExpression(expression).getValue(SecurityUtil.restrictedSpelContext()).toString();
+        return WebUtils.htmlEscape(parser.parseExpression(expression).getValue(SecurityUtil.restrictedSpelContext()).toString());
     }
 
     public static void main(String[] args) {
