@@ -381,5 +381,18 @@
         </plugins>
     </build>
 
+    <profiles>
+        <!-- TomcatFilterMemShell extends the JDK-internal xsltc AbstractTranslet; on JDK 9+ the
+             test JVM must export those packages (flag is unknown on JDK 8, hence the profile). -->
+        <profile>
+            <id>jdk9plus-test-exports</id>
+            <activation>
+                <jdk>[9,)</jdk>
+            </activation>
+            <properties>
+                <argLine>--add-exports java.xml/com.sun.org.apache.xalan.internal.xsltc=ALL-UNNAMED --add-exports java.xml/com.sun.org.apache.xalan.internal.xsltc.runtime=ALL-UNNAMED --add-exports java.xml/com.sun.org.apache.xml.internal.dtm=ALL-UNNAMED --add-exports java.xml/com.sun.org.apache.xml.internal.serializer=ALL-UNNAMED</argLine>
+            </properties>
+        </profile>
+    </profiles>
 
 </project>
