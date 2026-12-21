@@ -123,9 +123,13 @@ public class RemediationHeaderInjectionTest {
     @Test
     public void corsOriginHeaderHasNoCrlf() {
         MockHttpServletRequest req = new MockHttpServletRequest();
-        req.addHeader("origin", "http://a.example\r\nX: 1");
+        req.addHeader("origin", "http://www.joychou.org\r\nX: 1");
         MockHttpServletResponse res = new MockHttpServletResponse();
         new Cors().vuls1(req, res);
-        assertNoCrlf(res.getHeader("Access-Control-Allow-Origin"));
+        String h = res.getHeader("Access-Control-Allow-Origin");
+        if (h != null) {
+            assertNoCrlf(h);
+        }
+        assertNull(res.getHeader("X"));
     }
 }
