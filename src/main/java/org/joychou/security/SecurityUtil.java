@@ -17,9 +17,12 @@ import org.springframework.expression.spel.support.StandardEvaluationContext;
 
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
+import java.net.Inet6Address;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.URLDecoder;
+import java.net.UnknownHostException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -29,6 +32,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 
@@ -40,6 +44,13 @@ public class SecurityUtil {
     private static final Pattern SCRIPT_URL_PATTERN = Pattern.compile("^https?://[a-zA-Z0-9._~:/?&=%#+,-]+$");
     private static final Set<String> ALLOWED_COMMANDS = Collections.unmodifiableSet(new HashSet<>(
             Arrays.asList("whoami", "id", "date", "pwd", "hostname", "uname", "uptime", "ls", "echo")));
+    private static final Pattern DOTTED_QUAD_PATTERN = Pattern.compile(
+            "^(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])(\\.(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])){3}$");
+    private static final Pattern HEX_LABEL_PATTERN = Pattern.compile("(^|\\.)0[xX]");
+    private static final Pattern JDBC_POSTGRESQL_PATTERN = Pattern.compile(
+            "^jdbc:postgresql://([a-zA-Z0-9][a-zA-Z0-9.-]*)(:[0-9]{1,5})?/[a-zA-Z0-9_.-]+$");
+    private static final Pattern JDBC_DB2_PATTERN = Pattern.compile(
+            "^jdbc:db2://([a-zA-Z0-9][a-zA-Z0-9.-]*)(:[0-9]{1,5})?/[a-zA-Z0-9_.-]+$");
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -169,6 +180,117 @@ public class SecurityUtil {
             return false;
         }
         return !SSRFChecker.isInternalIpByUrl(url);
+    }
+
+    /**
+     * Validate an untrusted URL before the server sends a request to it: only http/https, a real
+     * host, no non-canonical IPv4 notation (decimal / octal / short forms) and every address the
+     * host resolves to must be public (not loopback, link-local such as the cloud metadata
+     * address, site-local, unique-local, carrier-grade NAT, multicast or in the configured
+     * block subnets). Callers must re-run this check on every redirect hop.
+     *
+     * @param url the untrusted url
+     * @return true if the url may be requested, false otherwise (fails closed)
+     */
+    public static boolean isSafeOutboundUrl(String url) {
+        if (url == null || !isHttp(url)) {
+            return false;
+        }
+        String host;
+        try {
+            host = new URI(url).getHost();
+        } catch (URISyntaxException e) {
+            return false;
+        }
+        if (host == null || host.isEmpty()) {
+            return false;
+        }
+        if (isDigitsAndDots(host) && !DOTTED_QUAD_PATTERN.matcher(host).matches()) {
+            return false;
+        }
+        // hex notation (0x7f.1) can be interpreted as an IPv4 literal by the system resolver
+        if (HEX_LABEL_PATTERN.matcher(host).find()) {
+            return false;
+        }
+        InetAddress[] addresses;
+        try {
+            addresses = InetAddress.getAllByName(host);
+        } catch (UnknownHostException e) {
+            return false;
+        }
+        if (addresses.length == 0) {
+            return false;
+        }
+        for (InetAddress address : addresses) {
+            if (isInternalAddress(address)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
+    private static boolean isDigitsAndDots(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if ((ch < '0' || ch > '9') && ch != '.') {
+                return false;
+            }
+        }
+        return true;
+    }
+
+
+    private static boolean isInternalAddress(InetAddress address) {
+        if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
+                || address.isSiteLocalAddress() || address.isMulticastAddress()) {
+            return true;
+        }
+        byte[] raw = address.getAddress();
+        if (address instanceof Inet6Address) {
+            // unique local addresses fc00::/7
+            // (the configured block subnets are IPv4 only)
+            return (raw[0] & 0xFE) == 0xFC;
+        }
+        // 0.0.0.0/8 and carrier-grade NAT 100.64.0.0/10
+        if (raw[0] == 0 || ((raw[0] & 0xFF) == 100 && (raw[1] & 0xC0) == 64)) {
+            return true;
+        }
+        return SSRFChecker.isInternalIp(address.getHostAddress());
+    }
+
+
+    /**
+     * Validate an untrusted JDBC url before it is handed to {@link java.sql.DriverManager}. Only the
+     * plain form <code>jdbc:&lt;subprotocol&gt;://host[:port]/database</code> is accepted: no driver
+     * properties / query string (they can load arbitrary classes, files or JNDI names) and the host
+     * must pass {@link #isSafeOutboundUrl(String)}.
+     *
+     * @param jdbcUrl     untrusted jdbc url
+     * @param subprotocol <code>postgresql</code> or <code>db2</code>
+     * @return the jdbc url if safe, otherwise null
+     */
+    public static String checkJdbcUrl(String jdbcUrl, String subprotocol) {
+        if (jdbcUrl == null || subprotocol == null) {
+            return null;
+        }
+        Pattern pattern;
+        if ("postgresql".equals(subprotocol)) {
+            pattern = JDBC_POSTGRESQL_PATTERN;
+        } else if ("db2".equals(subprotocol)) {
+            pattern = JDBC_DB2_PATTERN;
+        } else {
+            return null;
+        }
+        Matcher m = pattern.matcher(jdbcUrl);
+        if (!m.matches()) {
+            return null;
+        }
+        String port = m.group(2) == null ? "" : m.group(2);
+        if (!isSafeOutboundUrl("http://" + m.group(1) + port + "/")) {
+            return null;
+        }
+        return jdbcUrl;
     }
 
     /**
