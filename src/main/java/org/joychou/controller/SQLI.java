@@ -30,6 +30,9 @@ public class SQLI {
     // com.mysql.jdbc.Driver is deprecated. Change to com.mysql.cj.jdbc.Driver.
     private static final String driver = "com.mysql.cj.jdbc.Driver";
 
+    private static final java.util.regex.Pattern ORDER_BY_PATTERN = java.util.regex.Pattern.compile(
+            "^(id|username|password)(?:\\s+(asc|desc))?$", java.util.regex.Pattern.CASE_INSENSITIVE);
+
     @Value("${spring.datasource.url}")
     private String url;
 
@@ -60,11 +63,11 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connect to database successfully.");
 
-            // sqli vuln code
-            Statement statement = con.createStatement();
-            String sql = "select * from users where username = '" + username + "'";
-            logger.info(sql);
-            ResultSet rs = statement.executeQuery(sql);
+            String sql = "select * from users where username = ?";
+            PreparedStatement statement = con.prepareStatement(sql);
+            statement.setString(1, username);
+            logger.info(statement.toString());
+            ResultSet rs = statement.executeQuery();
 
             while (rs.next()) {
                 String res_name = rs.getString("username");
@@ -146,8 +149,9 @@ public class SQLI {
             if (!con.isClosed())
                 System.out.println("Connecting to Database successfully.");
 
-            String sql = "select * from users where username = '" + username + "'";
+            String sql = "select * from users where username = ?";
             PreparedStatement st = con.prepareStatement(sql);
+            st.setString(1, username);
 
             logger.info(st.toString());
             ResultSet rs = st.executeQuery();
@@ -200,7 +204,24 @@ public class SQLI {
      */
     @GetMapping("/mybatis/orderby/vuln03")
     public List<User> mybatisVuln03(@RequestParam("sort") String sort) {
-        return userMapper.findByUserNameVuln03(sort);
+        return userMapper.findByUserNameVuln03(orderByAllowlist(sort));
+    }
+
+    /**
+     * ORDER BY cannot be parameterized, so only allow a known column with an optional direction.
+     * Returns null (no ORDER BY clause) for anything else.
+     */
+    private static String orderByAllowlist(String sort) {
+        if (sort == null) {
+            return null;
+        }
+        java.util.regex.Matcher m = ORDER_BY_PATTERN.matcher(sort.trim());
+        if (!m.matches()) {
+            return null;
+        }
+        String column = m.group(1).toLowerCase(java.util.Locale.ROOT);
+        String direction = m.group(2);
+        return direction == null ? column : column + " " + direction.toLowerCase(java.util.Locale.ROOT);
     }
 
 
