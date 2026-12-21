@@ -1,6 +1,9 @@
 package org.joychou.controller;
 
 import com.thoughtworks.xstream.XStream;
+import com.thoughtworks.xstream.security.NoTypePermission;
+import com.thoughtworks.xstream.security.NullPermission;
+import com.thoughtworks.xstream.security.PrimitiveTypePermission;
 import com.thoughtworks.xstream.io.xml.DomDriver;
 import com.thoughtworks.xstream.io.xml.DomReader;
 import org.joychou.dao.User;
@@ -29,6 +32,11 @@ public class XStreamRce {
     public String parseXml(HttpServletRequest request) throws Exception {
         String xml = WebUtils.getRequestBody(request);
         XStream xstream = new XStream(new DomDriver());
+        // Deny everything by default and only allow the types this endpoint legitimately handles.
+        xstream.addPermission(NoTypePermission.NONE);
+        xstream.addPermission(NullPermission.NULL);
+        xstream.addPermission(PrimitiveTypePermission.PRIMITIVES);
+        xstream.allowTypes(new Class[]{String.class, Integer.class, User.class});
         // Parse with a hardened DocumentBuilder (no DTD / external entities) instead of
         // letting DomDriver build its own default, XXE-prone parser.
         xstream.unmarshal(new DomReader(parseXmlSecurely(xml)));
