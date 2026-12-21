@@ -4,6 +4,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.*;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * RASP：Hook java/io/ObjectInputStream类的resolveClass方法
@@ -46,8 +49,23 @@ public class AntObjectInputStream extends ObjectInputStream {
             }
         }
 
+        // Look-ahead allowlist: only explicitly trusted types may be resolved.
+        if (!ALLOWED_CLASSES.contains(className)) {
+            throw new InvalidClassException("Unauthorized deserialization attempt", className);
+        }
+
         return super.resolveClass(desc);
     }
+
+    private static final Set<String> ALLOWED_CLASSES = new HashSet<String>(Arrays.asList(
+            "java.lang.String",
+            "java.lang.Number",
+            "java.lang.Integer",
+            "java.lang.Long",
+            "java.lang.Boolean",
+            "org.joychou.dao.User",
+            "org.joychou.security.AntObjectInputStream$MyObject"
+    ));
 
     public static void main(String args[]) throws Exception{
         // 定义myObj对象
