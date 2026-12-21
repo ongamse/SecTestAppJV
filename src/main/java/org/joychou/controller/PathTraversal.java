@@ -7,10 +7,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 
 @RestController
@@ -40,12 +41,38 @@ public class PathTraversal {
         logger.info("Working directory: " + System.getProperty("user.dir"));
         logger.info("File path: " + imgFile);
 
-        File f = new File(imgFile);
-        if (f.exists() && !f.isDirectory()) {
-            byte[] data = Files.readAllBytes(Paths.get(imgFile));
+        Path safePath = resolveInsideBase(imgFile);
+        if (safePath != null && Files.isRegularFile(safePath)) {
+            byte[] data = Files.readAllBytes(safePath);
             return new String(Base64.encodeBase64(data));
         } else {
             return "File doesn't exist or is not a file.";
+        }
+    }
+
+    /**
+     * Resolve a user supplied path against the working directory and make sure the canonical
+     * result (symlinks resolved) stays inside it.
+     *
+     * @return the canonical path, or null if the input is invalid or escapes the base directory
+     */
+    static Path resolveInsideBase(String userPath) {
+        if (userPath == null || userPath.isEmpty() || userPath.indexOf('\0') != -1) {
+            return null;
+        }
+        try {
+            Path base = Paths.get(System.getProperty("user.dir")).toRealPath();
+            Path candidate = base.resolve(userPath).normalize();
+            if (!candidate.startsWith(base)) {
+                return null;
+            }
+            if (!Files.exists(candidate)) {
+                return null;
+            }
+            Path real = candidate.toRealPath();
+            return real.startsWith(base) ? real : null;
+        } catch (IOException | InvalidPathException e) {
+            return null;
         }
     }
 
