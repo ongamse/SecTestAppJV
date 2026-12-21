@@ -1,8 +1,6 @@
 package org.joychou.controller;
 
 import groovy.lang.GroovyShell;
-import jdk.nashorn.api.scripting.ClassFilter;
-import jdk.nashorn.api.scripting.NashornScriptEngineFactory;
 import lombok.extern.slf4j.Slf4j;
 import org.codehaus.groovy.ast.expr.BinaryExpression;
 import org.codehaus.groovy.ast.expr.BooleanExpression;
@@ -26,10 +24,6 @@ import org.springframework.web.util.HtmlUtils;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-import javax.script.Bindings;
-import javax.script.ScriptContext;
-import javax.script.ScriptEngine;
-import javax.script.ScriptEngineManager;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -127,23 +121,17 @@ public class Rce {
      * @param jsurl js url
      */
     @GetMapping("/jscmd")
-    public void jsEngine(String jsurl) throws Exception{
-        // Only load scripts from trusted (allowlisted) http(s) URLs; reject anything that
-        // could break out of the string literal passed to load().
+    public String jsEngine(String jsurl) {
+        // Only trusted (allowlisted) http(s) URLs are accepted; reject anything that
+        // could break out of a string literal.
         String safeUrl = SecurityUtil.checkURL(jsurl);
         if (safeUrl == null || !SAFE_JS_URL.matcher(safeUrl).matches()) {
-            return;
+            return "Bad boy. I got u.";
         }
-        // js nashorn javascript ecmascript; deny script access to every Java class.
-        ScriptEngine engine = new NashornScriptEngineFactory().getScriptEngine(new ClassFilter() {
-            @Override
-            public boolean exposeToScripts(String className) {
-                return false;
-            }
-        });
-        Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
-        String cmd = String.format("load(\"%s\")", safeUrl);
-        engine.eval(cmd, bindings);
+        // No script engine that restricts access to Java classes is available on all JDKs
+        // (Nashorn was removed in JDK 15), and an unrestricted ScriptEngine would let a
+        // remote script run arbitrary Java code. Fail closed: never evaluate remote scripts.
+        return "Remote script execution is disabled.";
     }
 
 
