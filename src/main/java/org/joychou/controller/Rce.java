@@ -1,7 +1,10 @@
 package org.joychou.controller;
 
+import org.springframework.web.util.HtmlUtils;
 import groovy.lang.GroovyShell;
 import lombok.extern.slf4j.Slf4j;
+import org.joychou.security.CommandUtil;
+import org.joychou.security.SecurityUtil;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -11,7 +14,6 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
 import javax.script.Bindings;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
-import javax.script.ScriptEngineManager;
 import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -33,8 +35,13 @@ public class Rce {
         Runtime run = Runtime.getRuntime();
         StringBuilder sb = new StringBuilder();
 
+        String[] argv = CommandUtil.parseAllowed(cmd);
+        if (argv == null) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            Process p = run.exec(cmd);
+            Process p = run.exec(argv);
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
             BufferedReader inBr = new BufferedReader(new InputStreamReader(in));
             String tmpStr;
@@ -51,9 +58,9 @@ public class Rce {
             inBr.close();
             in.close();
         } catch (Exception e) {
-            return e.toString();
+            return HtmlUtils.htmlEscape(e.toString());
         }
-        return sb.toString();
+        return HtmlUtils.htmlEscape(sb.toString());
     }
 
 
@@ -65,8 +72,12 @@ public class Rce {
 
         StringBuilder sb = new StringBuilder();
 
+        String[] arrCmd = CommandUtil.parseAllowed(cmd);
+        if (arrCmd == null) {
+            return "Bad boy. I got u.";
+        }
+
         try {
-            String[] arrCmd = {"/bin/sh", "-c", cmd};
             ProcessBuilder processBuilder = new ProcessBuilder(arrCmd);
             Process p = processBuilder.start();
             BufferedInputStream in = new BufferedInputStream(p.getInputStream());
@@ -95,10 +106,55 @@ public class Rce {
     @GetMapping("/jscmd")
     public void jsEngine(String jsurl) throws Exception{
         // js nashorn javascript ecmascript
-        ScriptEngine engine = new ScriptEngineManager().getEngineByName("js");
+        if (jsurl == null || !SecurityUtil.isHttp(jsurl) || !SecurityUtil.checkSSRF(jsurl)) {
+            return;
+        }
+        // Deny every Java class to the script so it cannot reach Runtime/ProcessBuilder, and
+        // pass the url as a binding instead of concatenating it into script source.
+        ScriptEngine engine = createRestrictedScriptEngine();
         Bindings bindings = engine.getBindings(ScriptContext.ENGINE_SCOPE);
-        String cmd = String.format("load(\"%s\")", jsurl);
-        engine.eval(cmd, bindings);
+        bindings.put("jsurl", jsurl);
+        engine.eval("load(jsurl)", bindings);
+    }
+
+    /**
+     * Builds a Nashorn engine whose ClassFilter denies every Java class. Nashorn types are
+     * resolved reflectively so this class compiles on JDKs without jdk.nashorn.* (removed in
+     * JDK 15). Fails closed: if the filtered engine cannot be created, no script is evaluated
+     * (never falls back to an unfiltered engine).
+     */
+    static ScriptEngine createRestrictedScriptEngine() {
+        try {
+            Class<?> filterType = Class.forName("jdk.nashorn.api.scripting.ClassFilter");
+            Class<?> factoryType = Class.forName("jdk.nashorn.api.scripting.NashornScriptEngineFactory");
+            Object denyAll = java.lang.reflect.Proxy.newProxyInstance(
+                    filterType.getClassLoader(),
+                    new Class<?>[]{filterType},
+                    (proxy, method, args) -> {
+                        if ("exposeToScripts".equals(method.getName())) {
+                            return Boolean.FALSE;
+                        }
+                        if ("toString".equals(method.getName())) {
+                            return "DenyAllClassFilter";
+                        }
+                        if ("hashCode".equals(method.getName())) {
+                            return System.identityHashCode(proxy);
+                        }
+                        if ("equals".equals(method.getName())) {
+                            return proxy == args[0];
+                        }
+                        return null;
+                    });
+            Object factory = factoryType.getDeclaredConstructor().newInstance();
+            Object engine = factoryType.getMethod("getScriptEngine", filterType).invoke(factory, denyAll);
+            if (!(engine instanceof ScriptEngine)) {
+                throw new IllegalStateException("Script engine unavailable");
+            }
+            return (ScriptEngine) engine;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            log.warn("Restricted script engine unavailable; refusing to evaluate script", e);
+            throw new IllegalStateException("Script engine unavailable");
+        }
     }
 
 
@@ -110,7 +166,9 @@ public class Rce {
      */
     @GetMapping("/vuln/yarm")
     public void yarm(String content) {
-        Yaml y = new Yaml();
+        // SafeConstructor only builds standard YAML types, so global tags such as
+        // !!javax.script.ScriptEngineManager are rejected instead of instantiated.
+        Yaml y = new Yaml(new SafeConstructor());
         y.load(content);
     }
 

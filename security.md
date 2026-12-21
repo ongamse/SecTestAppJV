@@ -13,3 +13,9 @@ Every remediation must ship with a regression test that fails without the fix an
   - `sectestappjv_remediation_tests` — full build and test suite; fails if no tests exist.
   - `sectestappjv_remediation_regression` — runs only `Remediation*Test` (`mvn -Dtest='Remediation*Test' test`); fails if none are found.
 - Do not delete or weaken an existing test to make a fix pass; fix the code instead.
+
+<!-- harness-remediation:sec-no-shell-commands -->
+### sec-no-shell-commands — Do not build shell commands or evaluators from request data
+
+Controllers here used to pass request data to `sh -c`, `Runtime.exec` and SpEL. Run commands through `org.joychou.security.CommandUtil` (allowlisted command names, strict argument pattern, argv array, no shell), evaluate SpEL only in a `StandardEvaluationContext` without type, method or constructor resolvers, and give the RMI registry a JEP 290 filter.
+<!-- /harness-remediation -->
