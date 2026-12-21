@@ -6,6 +6,15 @@ import org.joychou.security.ssrf.SocketHook;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import org.springframework.expression.ConstructorResolver;
+import org.springframework.expression.EvaluationException;
+import org.springframework.expression.MethodResolver;
+import org.springframework.expression.PropertyAccessor;
+import org.springframework.expression.TypeLocator;
+import org.springframework.expression.spel.SpelEvaluationException;
+import org.springframework.expression.spel.SpelMessage;
+import org.springframework.expression.spel.support.StandardEvaluationContext;
+
 import java.io.IOException;
 import java.io.UnsupportedEncodingException;
 import java.net.URI;
@@ -16,12 +25,21 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 
 public class SecurityUtil {
 
     private static final Pattern FILTER_PATTERN = Pattern.compile("^[a-zA-Z0-9_/\\.-]+$");
+    private static final Pattern CMD_ARG_PATTERN = Pattern.compile("^[a-zA-Z0-9_/.=:-]+$");
+    private static final Pattern HOST_HEADER_PATTERN = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]{1,5})?$");
+    private static final Pattern SCRIPT_URL_PATTERN = Pattern.compile("^https?://[a-zA-Z0-9._~:/?&=%#+,-]+$");
+    private static final Set<String> ALLOWED_COMMANDS = Collections.unmodifiableSet(new HashSet<>(
+            Arrays.asList("whoami", "id", "date", "pwd", "hostname", "uname", "uptime", "ls", "echo")));
     private static Logger logger = LoggerFactory.getLogger(SecurityUtil.class);
 
 
@@ -259,11 +277,97 @@ public class SecurityUtil {
 
 
     public static String cmdFilter(String input) {
-        if (!FILTER_PATTERN.matcher(input).matches()) {
+        if (input == null || !FILTER_PATTERN.matcher(input).matches()) {
             return null;
         }
 
         return input;
+    }
+
+
+    /**
+     * Turn an untrusted command line into an argv array that is safe to hand to
+     * {@link ProcessBuilder} / {@code Runtime.exec(String[])} (never through a shell).
+     * The program must be one of {@link #ALLOWED_COMMANDS} (bare name, no path) and every
+     * argument may only contain <code>a-zA-Z0-9_/.=:-</code>, so no shell meta characters,
+     * quotes, whitespace or variable expansion can reach the process.
+     *
+     * @param cmd untrusted command line
+     * @return argv, or null if the program is not allowlisted or an argument is illegal
+     */
+    public static String[] parseAllowedCommand(String cmd) {
+        if (cmd == null) {
+            return null;
+        }
+        String trimmed = cmd.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        String[] argv = trimmed.split("\\s+");
+        if (!ALLOWED_COMMANDS.contains(argv[0])) {
+            return null;
+        }
+        for (int i = 1; i < argv.length; i++) {
+            if (!CMD_ARG_PATTERN.matcher(argv[i]).matches()) {
+                return null;
+            }
+        }
+        return argv;
+    }
+
+
+    /**
+     * Validate an untrusted host (Host header style, <code>name[:port]</code>) before it is used as
+     * a single process argument. It cannot start with "-" so it can never be read as an option.
+     *
+     * @param host untrusted host
+     * @return the host if it is a plain hostname/IPv4 with optional port, otherwise null
+     */
+    public static String hostFilter(String host) {
+        if (host == null || !HOST_HEADER_PATTERN.matcher(host).matches()) {
+            return null;
+        }
+        return host;
+    }
+
+
+    /**
+     * Build a SpEL evaluation context that only allows literals and operators: no type references
+     * (<code>T(..)</code>), no constructors, no method calls, no property access and no bean
+     * references. Equivalent to Spring's SimpleEvaluationContext, which is not available in the
+     * Spring version used by this project.
+     *
+     * @return restricted evaluation context
+     */
+    public static StandardEvaluationContext restrictedSpelContext() {
+        StandardEvaluationContext context = new StandardEvaluationContext();
+        context.setTypeLocator(new TypeLocator() {
+            @Override
+            public Class<?> findType(String typeName) throws EvaluationException {
+                throw new SpelEvaluationException(SpelMessage.TYPE_NOT_FOUND, typeName);
+            }
+        });
+        context.setConstructorResolvers(new ArrayList<ConstructorResolver>());
+        context.setMethodResolvers(new ArrayList<MethodResolver>());
+        context.setPropertyAccessors(new ArrayList<PropertyAccessor>());
+        context.setBeanResolver(null);
+        return context;
+    }
+
+
+    /**
+     * Strictly validate a script URL that is going to be loaded by a script engine: only
+     * http(s), only characters that cannot break out of a string literal, and the host must
+     * pass {@link #checkURL(String)} (safe domain allowlist / block list).
+     *
+     * @param url untrusted url
+     * @return the url if safe, otherwise null
+     */
+    public static String checkScriptURL(String url) {
+        if (url == null || !SCRIPT_URL_PATTERN.matcher(url).matches()) {
+            return null;
+        }
+        return checkURL(url);
     }
 
 
