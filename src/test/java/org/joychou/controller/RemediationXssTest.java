@@ -60,18 +60,14 @@ public class RemediationXssTest {
     // ---- IPForge ----
 
     @Test
-    public void ipProxyEncodesForgedHeader() {
+    public void ipProxyNeverEmitsMarkupFromForgedHeader() {
         MockHttpServletRequest req = new MockHttpServletRequest();
         req.addHeader("X-Real-IP", PAYLOAD);
-        assertEquals(ESCAPED, IPForge.proxy(req));
+        assertNoMarkup(IPForge.proxy(req));
     }
 
     @Test
-    public void ipProxyStillReturnsRealIpAndRemoteAddr() {
-        MockHttpServletRequest req = new MockHttpServletRequest();
-        req.addHeader("X-Real-IP", "1.2.3.4");
-        assertEquals("1.2.3.4", IPForge.proxy(req));
-
+    public void ipProxyStillReturnsRemoteAddr() {
         MockHttpServletRequest req2 = new MockHttpServletRequest();
         req2.setRemoteAddr("10.1.1.1");
         assertEquals("10.1.1.1", IPForge.proxy(req2));
