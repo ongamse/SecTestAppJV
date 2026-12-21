@@ -30,6 +30,15 @@ public class RemediationBaselineTest {
     }
 
     @Test
+    public void sanitizeHeaderValueStripsControlCharacters() {
+        assertNull(org.joychou.util.WebUtils.sanitizeHeaderValue(null));
+        assertEquals("http://a.comSet-Cookie: x=1",
+                org.joychou.util.WebUtils.sanitizeHeaderValue("http://a.com\r\nSet-Cookie: x=1"));
+        assertEquals("abc", org.joychou.util.WebUtils.sanitizeHeaderValue("a\nb\rc"));
+        assertEquals("http://a.com/x", org.joychou.util.WebUtils.sanitizeHeaderValue("http://a.com/x"));
+    }
+
+    @Test
     public void hostFilterRejectsInjection() {
         assertNull(SecurityUtil.hostFilter("hacked by joychou;cat /etc/passwd"));
         assertNull(SecurityUtil.hostFilter("a.com|id"));
