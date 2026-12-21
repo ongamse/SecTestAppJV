@@ -1,9 +1,14 @@
 package org.joychou.controller;
 
+import org.joychou.config.WebConfig;
 import org.joychou.security.SecurityUtil;
 import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.ArrayList;
+import java.util.Arrays;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -88,19 +93,30 @@ public class RemediationHeaderInjectionTest {
     @Test
     public void redirectLocationHeaderCannotCarryCrlf() {
         MockHttpServletRequest req = new MockHttpServletRequest();
-        req.setParameter("url", "http://a.com/\r\nSet-Cookie: pwn=1");
+        req.setParameter("url", "http://a.joychou.org/\r\nSet-Cookie: pwn=1");
         MockHttpServletResponse resp = new MockHttpServletResponse();
         URLRedirect.setHeader(req, resp);
-        assertNoControlChars(resp.getHeader("Location"));
+        // the target is rejected (fail closed): no Location header and no injected header
+        assertNull(resp.getHeader("Location"));
+        assertNull(resp.getHeader("Set-Cookie"));
     }
 
     @Test
     public void redirectLocationHeaderStillRedirects() {
-        MockHttpServletRequest req = new MockHttpServletRequest();
-        req.setParameter("url", "http://www.baidu.com");
-        MockHttpServletResponse resp = new MockHttpServletResponse();
-        URLRedirect.setHeader(req, resp);
-        assertEquals(301, resp.getStatus());
-        assertEquals("http://www.baidu.com", resp.getHeader("Location"));
+        Object oldSafe = ReflectionTestUtils.getField(WebConfig.class, "safeDomains");
+        Object oldBlock = ReflectionTestUtils.getField(WebConfig.class, "blockDomains");
+        ReflectionTestUtils.setField(WebConfig.class, "safeDomains", new ArrayList<>(Arrays.asList("joychou.org")));
+        ReflectionTestUtils.setField(WebConfig.class, "blockDomains", new ArrayList<String>());
+        try {
+            MockHttpServletRequest req = new MockHttpServletRequest();
+            req.setParameter("url", "http://www.joychou.org/a?b=c");
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            URLRedirect.setHeader(req, resp);
+            assertEquals(301, resp.getStatus());
+            assertEquals("http://www.joychou.org/a?b=c", resp.getHeader("Location"));
+        } finally {
+            ReflectionTestUtils.setField(WebConfig.class, "safeDomains", oldSafe);
+            ReflectionTestUtils.setField(WebConfig.class, "blockDomains", oldBlock);
+        }
     }
 }

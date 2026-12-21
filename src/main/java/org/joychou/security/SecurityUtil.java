@@ -135,6 +135,81 @@ public class SecurityUtil {
 
 
     /**
+     * Validate an untrusted redirect target (CWE-601). Accepted: a same-site absolute path
+     * ("/a/b?c=d", never "//host" or "/\host") or an http(s) url whose host passes
+     * {@link #checkURL(String)} (safe domain allowlist / block list). Control characters and
+     * backslashes are rejected, so the browser sees the same host as the server.
+     *
+     * @param url untrusted redirect target
+     * @return the url if it is a safe redirect target, otherwise null (callers must not redirect)
+     */
+    public static String checkRedirectURL(String url) {
+        if (url == null || url.isEmpty() || hasRedirectUnsafeChars(url)) {
+            return null;
+        }
+        if (url.charAt(0) == '/') {
+            return (url.length() > 1 && url.charAt(1) == '/') ? null : url;
+        }
+        if (redirectHost(url) == null) {
+            return null;
+        }
+        return checkURL(url);
+    }
+
+
+    /**
+     * Validate an untrusted redirect target against an explicit list of allowed parent domains.
+     * Only http(s) urls whose (strictly parsed) host is a sub domain of one of the domains pass.
+     *
+     * @param url            untrusted redirect target
+     * @param allowedDomains allowed parent domains (host must end with "." + domain)
+     * @return the url if it is a safe redirect target, otherwise null (callers must not redirect)
+     */
+    public static String checkRedirectURL(String url, String[] allowedDomains) {
+        if (url == null || allowedDomains == null || hasRedirectUnsafeChars(url)) {
+            return null;
+        }
+        String host = redirectHost(url);
+        if (host == null) {
+            return null;
+        }
+        for (String domain : allowedDomains) {
+            if (host.endsWith("." + domain)) {
+                return url;
+            }
+        }
+        return null;
+    }
+
+
+    private static boolean hasRedirectUnsafeChars(String url) {
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '\\' || Character.isISOControl(c) || c == 0x2028 || c == 0x2029) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+
+    /**
+     * Lower-cased host of an http(s) url parsed with the strict {@link java.net.URI}, or null.
+     */
+    private static String redirectHost(String url) {
+        if (!isHttp(url)) {
+            return null;
+        }
+        try {
+            String host = new URI(url).getHost();
+            return (host == null || host.isEmpty()) ? null : host.toLowerCase();
+        } catch (URISyntaxException e) {
+            return null;
+        }
+    }
+
+
+    /**
      * 通过自定义白名单域名处理SSRF漏洞。如果URL范围收敛，强烈建议使用该方案。
      * 这是最简单也最有效的修复方式。因为SSRF都是发起URL请求时造成，大多数场景是图片场景，一般图片的域名都是CDN或者OSS等，所以限定域名白名单即可完成SSRF漏洞修复。
      *
