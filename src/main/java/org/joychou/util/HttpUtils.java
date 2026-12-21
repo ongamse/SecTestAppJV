@@ -6,6 +6,7 @@ import org.apache.commons.httpclient.methods.GetMethod;
 import org.apache.commons.io.IOUtils;
 import org.apache.http.HttpResponse;
 import org.apache.http.client.fluent.Request;
+import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.methods.HttpGet;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
@@ -14,6 +15,7 @@ import org.apache.http.impl.nio.client.HttpAsyncClients;
 import org.apache.http.util.EntityUtils;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.joychou.security.ssrf.SSRFChecker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,9 +25,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
-import java.net.URI;
 import java.net.URL;
-import java.net.URLConnection;
 import java.util.concurrent.*;
 
 /**
@@ -89,11 +89,43 @@ public class HttpUtils {
     }
 
 
+    private static final int MAX_REDIRECTS = 5;
+    private static final int TIMEOUT_MS = 5000;
+
+    /**
+     * Open an http/https url and return the response stream. Every hop (the original url and each
+     * redirect target) must pass {@link SSRFChecker#isSafeUrl(String)}; redirects are followed manually
+     * so that a redirect cannot bypass the check.
+     */
+    public static InputStream openSafeStream(String url) throws IOException {
+        String current = url;
+        for (int i = 0; i <= MAX_REDIRECTS; i++) {
+            if (!SSRFChecker.isSafeUrl(current)) {
+                throw new IOException("SSRF check failed: illegal url");
+            }
+            HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setConnectTimeout(TIMEOUT_MS);
+            conn.setReadTimeout(TIMEOUT_MS);
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String location = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (location == null) {
+                    throw new IOException("Redirect without Location header");
+                }
+                current = new URL(new URL(current), location).toString();
+                continue;
+            }
+            return conn.getInputStream();
+        }
+        throw new IOException("Too many redirects");
+    }
+
+
     public static String URLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
-            BufferedReader in = new BufferedReader(new InputStreamReader(urlConnection.getInputStream())); //send request
+            BufferedReader in = new BufferedReader(new InputStreamReader(openSafeStream(url))); //send request
             String inputLine;
             StringBuilder html = new StringBuilder();
 
@@ -115,12 +147,7 @@ public class HttpUtils {
      */
     public static String HttpURLConnection(String url) {
         try {
-            URL u = new URL(url);
-            URLConnection urlConnection = u.openConnection();
-            HttpURLConnection conn = (HttpURLConnection) urlConnection;
-//             conn.setInstanceFollowRedirects(false);
-//             Many HttpURLConnection methods can send http request, such as getResponseCode, getHeaderField
-            InputStream is = conn.getInputStream();  // send request
+            InputStream is = openSafeStream(url);  // send request
             BufferedReader in = new BufferedReader(new InputStreamReader(is));
             String inputLine;
             StringBuilder html = new StringBuilder();
@@ -200,7 +227,9 @@ public class HttpUtils {
      */
     public static void IOUtils(String url) {
         try {
-            IOUtils.toByteArray(URI.create(url));
+            try (InputStream is = openSafeStream(url)) {
+                IOUtils.toByteArray(is);
+            }
         } catch (IOException e) {
             logger.error(e.getMessage());
         }
@@ -208,7 +237,13 @@ public class HttpUtils {
 
 
     public static String HttpAsyncClients(String url) {
-        CloseableHttpAsyncClient httpclient = HttpAsyncClients.createDefault();
+        if (!SSRFChecker.isSafeUrl(url)) {
+            return "SSRF check failed: illegal url";
+        }
+        // redirects are disabled so that a redirect cannot bypass the check above
+        CloseableHttpAsyncClient httpclient = HttpAsyncClients.custom()
+                .setDefaultRequestConfig(RequestConfig.custom().setRedirectsEnabled(false).build())
+                .build();
         try {
             httpclient.start();
             final HttpGet request = new HttpGet(url);
