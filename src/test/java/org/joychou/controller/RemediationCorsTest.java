@@ -60,7 +60,9 @@ public class RemediationCorsTest {
     @Test
     public void checkOriginNoHeadersWithoutOrigin() {
         MockHttpServletResponse res = new MockHttpServletResponse();
-        new Cors().seccode(req(null), res);
+        MockHttpServletRequest request = req(null);
+        request.setUserPrincipal(() -> "joychou");  // seccode() reads the logged-in principal
+        new Cors().seccode(request, res);
         assertNull(res.getHeader("Access-Control-Allow-Origin"));
         assertNull(res.getHeader("Access-Control-Allow-Credentials"));
     }

@@ -6,6 +6,7 @@ import org.junit.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -36,6 +37,9 @@ public class RemediationSqliTest {
         UserMapper mapper = (UserMapper) Proxy.newProxyInstance(
                 getClass().getClassLoader(), new Class<?>[]{UserMapper.class},
                 (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return objectMethod(proxy, method, args);
+                    }
                     seen.add((String) args[0]);
                     return new ArrayList<User>();
                 });
@@ -47,6 +51,20 @@ public class RemediationSqliTest {
 
         assertNull(seen.get(0));
         assertEquals("id", seen.get(1));
+    }
+
+    /** Handles toString/hashCode/equals on the stub (e.g. when Spring formats the value for logging). */
+    private static Object objectMethod(Object proxy, Method method, Object[] args) {
+        switch (method.getName()) {
+            case "toString":
+                return "UserMapperStub";
+            case "hashCode":
+                return System.identityHashCode(proxy);
+            case "equals":
+                return proxy == args[0];
+            default:
+                return null;
+        }
     }
 
     private static User user(int id, String name) {
@@ -61,6 +79,9 @@ public class RemediationSqliTest {
         UserMapper mapper = (UserMapper) Proxy.newProxyInstance(
                 RemediationSqliTest.class.getClassLoader(), new Class<?>[]{UserMapper.class},
                 (proxy, method, args) -> {
+                    if (method.getDeclaringClass() == Object.class) {
+                        return objectMethod(proxy, method, args);
+                    }
                     if (method.getReturnType() == List.class) {
                         return new ArrayList<User>(Arrays.asList(users));
                     }
